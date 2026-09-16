@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from predix.dashboard.views import guide, health, model, overview, paper, safety, signals
+from predix.dashboard.views import guide, health, model, overview, paper, research, safety, signals
 
 st.set_page_config(page_title="Predix — Crypto Intelligence", page_icon="📡", layout="wide",
                    initial_sidebar_state="expanded")
@@ -18,6 +18,7 @@ pages = {
         st.Page(paper.render, title="Paper Trading vs Baseline", icon="📈", url_path="paper"),
         st.Page(model.render, title="Model Performance", icon="🎯", url_path="model"),
         st.Page(health.render, title="Data Source Health", icon="🩺", url_path="health"),
+        st.Page(research.render, title="Research & Reports", icon="🔬", url_path="research"),
     ],
     "Learn": [st.Page(guide.render, title="Beginner's Guide", icon="📘", url_path="guide")],
 }

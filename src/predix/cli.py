@@ -2,6 +2,9 @@
   predix dashboard          web UI
   predix run [--once]       scheduled collectors (or one pass)
   predix backfill [YYYY-MM] majors history from Binance Vision
+  predix train              walk-forward evaluation + final majors model
+  predix daily              majors signals + paper-trading step (also runs daily inside `predix run`)
+  predix research           regenerate research reports
   predix check <chain> <address>
   predix health
 """
@@ -34,6 +37,18 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "backfill":
         from .collector.backfill import majors
         majors(start_month=argv[1] if len(argv) > 1 else "2023-01")
+        return 0
+    if cmd == "train":
+        from .models import walkforward as wf
+        s = wf.run(); print(wf.report(s))
+        return 0
+    if cmd == "daily":
+        from .collector.scheduler import majors_cycle, mark
+        majors_cycle(); print(mark())
+        return 0
+    if cmd == "research":
+        from .research import majors_exploratory
+        majors_exploratory.main(); print("wrote docs/research/01_exploratory_majors.md")
         return 0
     if cmd == "health":
         from .dashboard.views.health import PROBES, _probe

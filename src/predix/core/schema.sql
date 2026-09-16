@@ -55,3 +55,11 @@ CREATE TABLE IF NOT EXISTS derivatives_live (
 CREATE TABLE IF NOT EXISTS fear_greed (
     ts TIMESTAMP, value INTEGER, classification TEXT, collected_at TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS paper_positions (
+    position_id TEXT, strategy TEXT, module TEXT, symbol TEXT, chain TEXT, address TEXT, qty DOUBLE, entry_price DOUBLE,
+    entry_time TIMESTAMP, size_usd DOUBLE, cost_usd DOUBLE, stop_price DOUBLE, target_price DOUBLE, time_stop TIMESTAMP,
+    trail_high DOUBLE, tp_taken BOOLEAN, entry_liquidity DOUBLE, signal_id TEXT, closed BOOLEAN DEFAULT FALSE
+);
+CREATE TABLE IF NOT EXISTS paper_state (
+    strategy TEXT, cash DOUBLE, started_at TIMESTAMP, start_capital DOUBLE, updated_at TIMESTAMP
+);

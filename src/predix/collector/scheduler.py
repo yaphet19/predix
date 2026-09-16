@@ -8,6 +8,34 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from ..core.config import settings
 from . import jobs
+from ..paper import simulator
+from ..signals import memecoin as mc_signals
+
+
+def memecoin_cycle() -> None:
+    """Publish the rules watchlist, then let the paper simulator act on it and mark to market."""
+    simulator.init()
+    n = len(mc_signals.publish())
+    r = simulator.step_memecoins()
+    logging.getLogger("predix").info("memecoin cycle: %d signals, paper %s", n, r)
+
+
+def majors_cycle() -> None:
+    from ..models.walkforward import MODEL_DIR
+    from ..signals import majors as mj_signals
+    if not (MODEL_DIR / "majors_lgbm_v1.joblib").exists():
+        logging.getLogger("predix").warning("no majors model yet; run `predix train`")
+        return
+    simulator.init()
+    jobs.majors_hourly()
+    sig = mj_signals.publish()
+    r = simulator.step_majors()
+    logging.getLogger("predix").info("majors cycle: %d signals (%d buy-candidates), paper %s", len(sig), int((sig["action"] == "BUY-CANDIDATE").sum()), r)
+
+
+def mark() -> None:
+    simulator.init()
+    simulator.mark_to_market()
 
 
 def run(once: bool = False) -> None:
@@ -16,6 +44,7 @@ def run(once: bool = False) -> None:
     if once:
         for name in ["discover", "snapshot_young", "safety_new", "majors_hourly", "derivatives", "fear_greed_daily"]:
             log.info("%s -> %s", name, getattr(jobs, name)())
+        memecoin_cycle(); majors_cycle(); mark()
         return
     s = settings()["schedules_min"]
     sched = BackgroundScheduler(timezone="UTC", job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 120})
@@ -28,9 +57,13 @@ def run(once: bool = False) -> None:
     sched.add_job(jobs.derivatives, "interval", minutes=s["derivatives"], id="derivatives")
     sched.add_job(jobs.fear_greed_daily, "interval", minutes=s["daily"], id="fng")
     sched.add_job(jobs.source_down_alerts, "interval", minutes=30, id="health_alerts")
+    sched.add_job(memecoin_cycle, "interval", minutes=5, id="memecoin_cycle")
+    sched.add_job(majors_cycle, "cron", hour=0, minute=20, id="majors_cycle")     # once a day after the daily bar closes
+    sched.add_job(mark, "interval", minutes=15, id="mark_to_market")
     sched.start()
     for j in sched.get_jobs():
-        j.modify(next_run_time=__import__("datetime").datetime.now(__import__("datetime").timezone.utc))
+        if j.id != "majors_cycle":
+            j.modify(next_run_time=__import__("datetime").datetime.now(__import__("datetime").timezone.utc))
     log.info("collector running with %d jobs; Ctrl-C to stop", len(sched.get_jobs()))
     try:
         while True:
