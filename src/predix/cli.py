@@ -1,4 +1,10 @@
-"""predix command line.  `predix dashboard` | `predix check <chain> <address>` | `predix health`"""
+"""predix command line.
+  predix dashboard          web UI
+  predix run [--once]       scheduled collectors (or one pass)
+  predix backfill [YYYY-MM] majors history from Binance Vision
+  predix check <chain> <address>
+  predix health
+"""
 from __future__ import annotations
 
 import subprocess
@@ -21,6 +27,14 @@ def main(argv: list[str] | None = None) -> int:
         for x in v.warns: print("  WARN:", x)
         for x in v.unknown: print("  UNKNOWN:", x)
         return 0 if v.verdict != "FAIL" else 2
+    if cmd == "run":
+        from .collector.scheduler import run
+        run(once="--once" in argv)
+        return 0
+    if cmd == "backfill":
+        from .collector.backfill import majors
+        majors(start_month=argv[1] if len(argv) > 1 else "2023-01")
+        return 0
     if cmd == "health":
         from .dashboard.views.health import PROBES, _probe
         for row in PROBES:

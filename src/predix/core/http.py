@@ -14,6 +14,37 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from . import db
 
 UA = "predix-research/0.1 (advisory research tool)"
+
+# Per-source calls-per-minute ceilings, kept under each free tier's published limit.
+RATE_LIMITS = {"geckoterminal": 25, "dexscreener": 250, "goplus": 25, "rugcheck": 25, "honeypot_is": 40, "coinbase": 8 * 60, "okx": 15 * 60, "coingecko": 25}
+
+
+class _Bucket:
+    """Simple token bucket: `rate` calls per minute, thread-safe."""
+
+    def __init__(self, rate: int):
+        import threading
+        self.rate, self.tokens, self.last, self.lock = rate, float(rate), time.monotonic(), threading.Lock()
+
+    def take(self) -> None:
+        while True:
+            with self.lock:
+                now = time.monotonic()
+                self.tokens = min(self.rate, self.tokens + (now - self.last) * self.rate / 60)
+                self.last = now
+                if self.tokens >= 1:
+                    self.tokens -= 1
+                    return
+                wait = (1 - self.tokens) * 60 / self.rate
+            time.sleep(wait)
+
+
+_BUCKETS: dict[str, _Bucket] = {}
+
+
+def throttle(source: str) -> None:
+    if source in RATE_LIMITS:
+        _BUCKETS.setdefault(source, _Bucket(RATE_LIMITS[source])).take()
 _TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 
 
@@ -42,6 +73,7 @@ def _get(url: str, params: dict | None, headers: dict | None) -> httpx.Response:
 
 
 def get_json(source: str, url: str, params: dict | None = None, headers: dict | None = None):
+    throttle(source)
     t0 = time.perf_counter()
     try:
         r = _get(url, params, headers)

@@ -28,3 +28,30 @@ CREATE TABLE IF NOT EXISTS predictions (
 CREATE TABLE IF NOT EXISTS alerts (
     alert_id TEXT, level TEXT, title TEXT, body TEXT, created_at TIMESTAMP, acknowledged BOOLEAN DEFAULT FALSE
 );
+-- Phase 1: memecoin universe (survivorship-safe: a token never leaves once seen)
+CREATE TABLE IF NOT EXISTS tokens (
+    chain TEXT, address TEXT, symbol TEXT, name TEXT, first_seen_at TIMESTAMP, first_source TEXT,
+    pair_created_at TIMESTAMP, first_liquidity_usd DOUBLE
+);
+CREATE TABLE IF NOT EXISTS token_snapshots (
+    chain TEXT, address TEXT, collected_at TIMESTAMP, price_usd DOUBLE, liquidity_usd DOUBLE, fdv DOUBLE,
+    vol_24h DOUBLE, vol_1h DOUBLE, buys_1h INTEGER, sells_1h INTEGER, buys_24h INTEGER, sells_24h INTEGER,
+    chg_5m DOUBLE, chg_1h DOUBLE, chg_6h DOUBLE, chg_24h DOUBLE, boosted BOOLEAN, dex TEXT, pair TEXT
+);
+CREATE TABLE IF NOT EXISTS majors_ohlcv (
+    symbol TEXT, ts TIMESTAMP, open DOUBLE, high DOUBLE, low DOUBLE, close DOUBLE, volume DOUBLE,
+    source TEXT, collected_at TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS majors_metrics (
+    symbol TEXT, ts TIMESTAMP, open_interest DOUBLE, oi_value DOUBLE, long_short_ratio DOUBLE,
+    top_trader_ls_ratio DOUBLE, taker_buy_sell_ratio DOUBLE, source TEXT, collected_at TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS funding (
+    symbol TEXT, ts TIMESTAMP, funding_rate DOUBLE, source TEXT, collected_at TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS derivatives_live (
+    symbol TEXT, collected_at TIMESTAMP, funding_rate DOUBLE, next_funding_rate DOUBLE, oi_ccy DOUBLE, source TEXT
+);
+CREATE TABLE IF NOT EXISTS fear_greed (
+    ts TIMESTAMP, value INTEGER, classification TEXT, collected_at TIMESTAMP
+);
