@@ -60,8 +60,8 @@ def test_batch_picks_highest_liquidity_pair_and_normalizes():
 
 
 def test_rate_limiter_spaces_calls():
-    b = http._Bucket(rate=600)  # 10/sec
+    b = http._Bucket(rate=600)  # 10/sec, starts a third full (200 tokens)
     t0 = time.monotonic()
-    for _ in range(605):
+    for _ in range(205):
         b.take()
-    assert time.monotonic() - t0 >= 0.4  # 5 calls beyond the bucket => >= 0.5s at 10/s, allow slack
+    assert time.monotonic() - t0 >= 0.4  # 5 calls beyond the initial bucket => ~0.5s at 10/s

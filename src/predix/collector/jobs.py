@@ -94,6 +94,12 @@ def _snapshot(toks: pd.DataFrame) -> int:
             snap = dex.dexscreener_batch(chain, list(g["address"]))
             if not snap.empty:
                 n += db.insert_df("token_snapshots", snap.drop(columns=[c for c in snap.columns if c.startswith("_")]))
+                # fill metadata that was missing at discovery time
+                con = db.connect()
+                for _, r in snap.iterrows():
+                    con.execute("UPDATE tokens SET symbol=COALESCE(symbol, ?), name=COALESCE(name, ?), pair_created_at=COALESCE(pair_created_at, ?) WHERE chain=? AND address=?",
+                                [r["_symbol"], r["_name"], r["_pair_created_at"].to_pydatetime() if pd.notna(r["_pair_created_at"]) else None, chain, r["address"]])
+                con.close()
         except Exception as e:
             log.warning("snapshot failed for %s: %s", chain, e)
     return n

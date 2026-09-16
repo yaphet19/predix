@@ -61,7 +61,7 @@ def generate() -> pd.DataFrame:
              prev_snap AS (SELECT chain, address, liquidity_usd AS liq_prev, price_usd AS price_prev FROM token_snapshots
                            WHERE collected_at < now() - INTERVAL 55 MINUTE QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1),
              last_safe AS (SELECT * FROM safety_checks QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY checked_at DESC) = 1)
-        SELECT t.chain, t.address, t.symbol, t.name, t.first_seen_at, t.pair_created_at, s.*, p.liq_prev, p.price_prev, c.verdict, c.score, c.facts, c.reasons AS safety_reasons
+        SELECT t.chain, t.address, COALESCE(t.symbol, c.symbol) AS symbol, t.name, t.first_seen_at, t.pair_created_at, s.*, p.liq_prev, p.price_prev, c.verdict, c.score, c.facts, c.reasons AS safety_reasons
         FROM tokens t JOIN last_snap s USING (chain, address) LEFT JOIN prev_snap p USING (chain, address) LEFT JOIN last_safe c USING (chain, address)
         WHERE t.first_seen_at > now() - INTERVAL 72 HOUR""")
     if rows.empty:
@@ -85,7 +85,7 @@ def generate() -> pd.DataFrame:
             top10 = facts.get("top10_pct")
             buys, sells = int(r["buys_1h"] or 0), int(r["sells_1h"] or 0)
             liq_chg = (liq / float(r["liq_prev"]) - 1) * 100 if pd.notna(r.get("liq_prev")) and r["liq_prev"] else None
-            rule_ok = (liq >= 25_000 and (age_h is None or age_h < 48) and buys > sells and (top10 is None or top10 < 40)
+            rule_ok = (liq >= 25_000 and age_h is not None and age_h < 48 and buys > sells and (top10 is None or top10 < 40)
                        and (liq_chg is None or liq_chg > -20) and not r["boosted"] and r["verdict"] == "PASS")
             reasons = [f"safety {r['verdict']} ({int(r['score'])}/100)", f"liquidity ${liq:,.0f}", f"1h buys/sells {buys}/{sells}",
                        f"24h volume ${float(r['vol_24h'] or 0):,.0f}", f"1h change {float(r['chg_1h'] or 0):+.0f}%"]
@@ -96,7 +96,7 @@ def generate() -> pd.DataFrame:
             if r["boosted"]:
                 reasons.append("paid boost active (risk)")
             if rule_ok:
-                reasons.insert(0, "RULES-BASELINE candidate (paper-traded for research; not a buy recommendation)")
+                reasons.insert(0, "RULES-BASELINE candidate (paper-traded for research, not a buy recommendation)")
         size = cfg["risk"]["memecoin"]["per_position_pct"] if action != "AVOID" else 0.0
         size = min(size, (liq * cfg["risk"]["memecoin"]["max_pct_of_pool_liquidity"] / 100) / 10_000 * 100) if liq else 0.0
         inval = (f"Exit if price falls {cfg['exits']['memecoin']['stop_pct']}% from entry, if liquidity drops more than {cfg['exits']['memecoin']['liquidity_drop_1h_pct']}% in an hour, "
