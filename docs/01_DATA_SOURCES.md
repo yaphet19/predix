@@ -34,7 +34,7 @@ means geo-block or requires auth, not that the source is dead. Verify from the u
 | **Etherscan** (covers Base) | As above | Free | **Yes.** |
 | **CoinGecko Demo key** | Higher limits, historical market data | Free | Yes. |
 | **Telegram API id/hash** (Telethon, public channels only) | Channel mention velocity | Free | Yes, but read-only on public channels; no fake accounts. |
-| **Reddit OAuth app** | r/CryptoCurrency, r/SolanaMemeCoins… (403 without auth) | Free | Yes. |
+| **Reddit OAuth app** (type "script") | r/CryptoCurrency, r/SolanaMemeCoins… (403 without auth) | Free | Yes. **Policy constraints (Reddit Data API / Responsible Builder):** read-only, non-commercial, ≤100 req/min, user-agent `platform:app-id:version (by /u/name)`, no ML training on Reddit text, store only derived aggregates (counts, unique authors, duplicate-text ratio), do not retain raw post text; commercial use later would require Reddit approval. |
 | **YouTube Data API key** | Video mention counts | Free (10k units/day) | Marginal; do later. |
 | **CryptoPanic** | News + votes (403 without token) | Free tier | Marginal; RSS covers most of it. |
 | **Dune** | Custom on-chain SQL | Free tier limited | Later; Helius+Etherscan cover Phase 1–6. |
