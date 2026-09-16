@@ -71,3 +71,12 @@ def metrics_day(symbol: str, day: str) -> pd.DataFrame | None:
                          "top_trader_ls_ratio": df["sum_toptrader_long_short_ratio"].astype(float),
                          "taker_buy_sell_ratio": df["sum_taker_long_short_vol_ratio"].astype(float),
                          "source": "binance_vision", "collected_at": datetime.now(timezone.utc)})
+
+
+def spot_klines_day(symbol: str, day: str, interval: str = "1h") -> pd.DataFrame | None:
+    df = _zip_csv(f"{BASE}/spot/daily/klines/{symbol}USDT/{interval}/{symbol}USDT-{interval}-{day}.zip", KLINE_COLS)
+    if df is None or df.empty:
+        return None
+    return pd.DataFrame({"symbol": symbol, "ts": _ts(df["open_time"]), "open": df["open"].astype(float), "high": df["high"].astype(float),
+                         "low": df["low"].astype(float), "close": df["close"].astype(float), "volume": df["volume"].astype(float),
+                         "source": "binance_vision", "collected_at": datetime.now(timezone.utc)})

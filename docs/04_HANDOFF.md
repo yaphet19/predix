@@ -1,45 +1,30 @@
-# Handoff: exact tasks for the next session
+# Handoff: status and next tasks
 
-Context: design docs 00–03, the DuckDB schema, HTTP layer, safety layer (GoPlus/RugCheck/Honeypot.is) and the 7-page Streamlit dashboard exist and run (`uv run pytest`, `predix dashboard`). Nothing else is
-implemented yet. Follow the docs; if you deviate, record why in `docs/DECISIONS_LOG.md`.
+## What exists and runs (2026-09-17)
 
-## Do in this order
+- `predix run`: 12 scheduled jobs (discovery every 2 min on Solana/Base/Ethereum, snapshots every 5 min for tokens < 72h,
+  hourly after; safety checks + hourly re-checks; majors hourly; derivatives every 15 min; F&G daily; memecoin watchlist +
+  paper step every 5 min; majors signals + paper step daily 00:20 UTC; mark-to-market every 15 min; source-health alerts).
+- Majors history 2023-01 → yesterday for 15 symbols (1h klines, funding, 5-min OI/long-short), Fear & Greed since 2018.
+- Majors model ladder evaluated walk-forward (17 folds, 8-day embargo, isotonic calibration on prior folds only).
+  Verdict: **no edge** (AUC 0.46–0.48). Majors ships as regime context + WATCH; see `docs/research/01_exploratory_majors.md`.
+- Memecoin rules stage: safety gate (GoPlus/RugCheck/Honeypot.is), watchlist with "why this could go to zero", rules-baseline
+  paper-traded with a liquidity-aware slippage model. No memecoin BUY-CANDIDATE until a model has a measured track record.
+- Dashboard: 8 pages. Tests: 26, incl. leakage test (`tests/test_leakage.py`) and label/simulator tests.
+- Seed: `data/seed/*.parquet` (`predix load-seed`) so a fresh clone has history.
 
-1. **Skeleton (Phase 0).** `uv init`, `pyproject.toml` with deps: httpx, tenacity, duckdb,
-   pyarrow, pandas, numpy, lightgbm, scikit-learn, apscheduler, pydantic-settings, pyyaml,
-   streamlit, plotly, feedparser, pytest, respx. Create the layout in
-   `00_ROADMAP_AND_DECISIONS.md`. Implement `core/http.py` (retries, per-source token bucket,
-   response cache to Parquet with `collected_at`), `core/db.py`, `core/schema.sql`,
-   `core/health.py` (last success, error rate per source), `cli.py`.
-2. **Connectors (Phase 1)** in the order of `01_DATA_SOURCES.md` Tier 1. Each returns typed
-   rows with `collected_at`; each has a recorded-fixture test. Poll cadences: discovery feeds
-   every 2 min; per-token DEX stats every 5 min for tokens < 72h old, hourly after; majors
-   hourly; funding/OI every 15 min; F&G/TVL daily.
-3. **Safety (Phase 2).** `safety/score.py` returns PASS/FAIL + numeric score + reasons.
-   FAIL if any: honeypot, sell tax > 10%, mint or freeze authority present (Solana), LP
-   unlocked and > 50% held by one wallet, top-10 holders > 60%, proxy/upgradeable contract with
-   owner not renounced and hidden mint. Re-check every hour for 72h.
-4. **Backfill (Phase 3).** Binance Vision monthly zips (spot 1h klines + futures metrics) for
-   the majors universe; GeckoTerminal OHLCV for every pool discovered.
-5. **Exploratory report (Phase 4)** answering §9 of `02_RESEARCH_DESIGN.md`, plain language.
-6. **Features/labels/leakage test (Phase 5).** Write `tests/test_leakage.py` exactly as rule 1.
-7. **Models + walk-forward (Phase 6).** Ladder in §6; metrics in §7; calibration in §8.
-8. **Paper trading + risk (Phase 7).** Rules in `03_RISK_RULES.md`.
-9. **Dashboard + alert feed + beginner guide (Phase 8). No Telegram (user decision).** Dashboard pages: Signals, Safety,
-   Paper P&L vs baseline, Model accuracy over time (reliability + rolling precision),
-   Data-source health, Beginner's guide (liquidity, rug pull, market cap, slippage, signals).
-10. After each phase, write the plain-English summary the user asked for.
+## Next tasks, in order
 
-## Ask the user for (free unless noted)
+1. **Let the collector run 3–4 weeks.** Then `predix research` and read `02_exploratory_memecoins.md` with real horizons.
+2. **Memecoin model (Phase 5–6 for memecoins).** Features from `token_snapshots` (liquidity, buy/sell ratio, holder data via
+   Helius `getTokenLargestAccounts` snapshots — connector still to write), labels via `predix.labels.triple_barrier` on 5-min
+   snapshots (24h, +50/−30), walk-forward by discovery week, calibration, then compare with the rules baseline's paper record.
+3. **Helius holder snapshots** (`HELIUS_API_KEY` present): top-10 concentration and holder-count deltas every 15 min for
+   tokens < 72h. Highest-value missing feature.
+4. **Alchemy free tier for Base** (Etherscan free no longer covers Base): holder counts and deployer history.
+5. **Social risk modifier**: Telegram public channels (Telethon, keys present; first login must be interactive on the user's
+   machine), Reddit once the account can create an app. Store aggregates only (see `01_DATA_SOURCES.md`).
+6. **Go/no-go report** after ≥4 weeks and the minimum trade counts in `config/settings.yaml`: `docs/research/03_go_no_go.md`.
 
-- Helius API key; Etherscan API key (ETH only; Base needs paid plan, use Alchemy free tier for Base RPC); CoinGecko Demo key;
-  Telegram API id/hash for Telethon (public channels only, data source not alerts); Reddit OAuth app
-  id/secret. Optional later: YouTube Data key. Paid, not yet: X/Twitter Basic, Birdeye.
-
-## Known environment facts (from probes on 2026-09-16)
-
-- From the build container: Binance API and Bybit are geo-blocked (451/403) — use
-  `data.binance.vision` static files, OKX, Bitget, Gate.io, Coinglass public. Reddit needs
-  OAuth. pump.fun frontend endpoints unreliable (530/404) — do not scrape; use Jupiter
-  `lite-api.jup.ag/tokens/v2/recent`, Raydium v3 pools, GeckoTerminal new pools as the launch feed.
-- All Tier-1 sources returned 200 without keys. See `01_DATA_SOURCES.md`.
+## Keys the user has provided (in their local `.env`, never in git)
+Helius, Etherscan (ETH only), CoinGecko Demo, Telegram API id/hash. Missing: Reddit (account blocked from app creation for now).

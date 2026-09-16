@@ -74,9 +74,11 @@ def rule_backtest(panel: pd.DataFrame, cond: pd.Series) -> dict:
     if len(t) == 0:
         return dict(n=0)
     wins, losses = t[t > 0], t[t <= 0]
-    eq = np.cumprod(1 + t); dd = (eq / np.maximum.accumulate(eq) - 1).min()
+    # equal-risk bookkeeping: each trade risks the same 1 unit, so P&L is additive (no compounding across 15 symbols)
+    eq = np.cumsum(t); dd = (eq - np.maximum.accumulate(eq)).min()
     return dict(n=len(t), hit=(t > 0).mean(), avg_win=wins.mean() if len(wins) else 0, avg_loss=losses.mean() if len(losses) else 0,
-                profit_factor=(wins.sum() / -losses.sum()) if len(losses) and losses.sum() < 0 else np.inf, total_ret=eq[-1] - 1, max_dd=dd)
+                profit_factor=(wins.sum() / -losses.sum()) if len(losses) and losses.sum() < 0 else np.inf, avg_trade_ret=t.mean(),
+                sum_ret_units=eq[-1], max_dd_units=dd)
 
 
 def fmt(t: pd.DataFrame) -> str:
@@ -87,6 +89,27 @@ def fmt(t: pd.DataFrame) -> str:
         elif t[c].dtype.kind == "f":
             t[c] = t[c].round(3)
     return t.to_markdown()
+
+
+READING = """
+1. **Buying a large-cap coin on a random day and holding a week is a losing trade after costs.** Across 15 coins and 2023–2026, the +8% target
+   was hit first only ~30–35% of the time, the −5% stop first ~55–60% of the time, and the average 7-day trade lost money. BTC itself is the
+   exception among them (roughly break-even per trade) but even BTC's 7-day trades are a coin flip.
+2. **Simple momentum does not work at a 7-day horizon on these coins.** "Price up over the last 30 days" gave a 39% hit rate, no better than
+   random, and 2026 has been its worst year (25%). "Up over 30 days AND up over 7 days" is roughly break-even. This contradicts the popular
+   belief that crypto trends are easy to ride short-term; the drawdowns inside trends are too deep for a −5% stop.
+3. **Funding rates carry a weak, non-monotonic message.** Very negative funding (shorts paying) came with the best forward outcomes for BTC, and the
+   most crowded-long bucket had both the highest hit rate and the highest stop rate: crowding means bigger moves in both directions, not a direction.
+   Useful as a risk/volatility signal, not as a buy signal.
+4. **Fear & Greed is the only simple rule with a profit factor above 1 in this sample** (buying when the index is under 30: 45% hit rate, PF ~1.1).
+   That is a mild contrarian effect, not a strategy: the edge is small, it fires in clusters during crashes, and it would have sat in a −84%-of-position
+   drawdown. Treat it as one regime input.
+5. **The honest baseline is holding BTC.** Over this window it returned several hundred percent with a −53% drawdown; no 7-day in-and-out rule here came
+   close in total return. Any majors "signal" this system publishes must be judged against that, which is why the paper-trading page shows hold-BTC next to
+   the system at all times.
+6. **Consequence for the product:** the majors module ships as regime context (RISK-ON / RISK-OFF, funding extremes, sentiment) and a WATCH list, not as a source
+   of short-term buy signals, unless a later model beats these baselines out-of-sample after costs. The Model Performance page states the current verdict.
+"""
 
 
 def main() -> str:
@@ -112,7 +135,9 @@ def main() -> str:
         lines += ["## 4. Open interest growth (7-day change in OI)\n", fmt(bucket_table(panel, "oi_chg_7d")), "",
                   "Long/short account ratio (Q5 = most accounts long):\n", fmt(bucket_table(panel, "ls_ratio")), ""]
     lines += ["## 5. Fear & Greed (BTC only)\n", fmt(bucket_table(btc[btc.index >= "2023-01-01"].assign(symbol="BTC"), "fng", q=4)), ""]
-    lines += ["## 6. Simple rule baselines (walk-through, non-overlapping 7-day trades, after costs)\n"]
+    lines += ["## 6. Simple rule baselines (walk-through, non-overlapping 7-day trades, after costs)\n",
+              "Each trade risks one unit, so `sum_ret_units` is the total return in units of position size (e.g. 2.5 = +250% of one position's size over the whole period, "
+              "not compounded) and `max_dd_units` is the worst peak-to-trough in the same units. Compare with holding BTC, which made several units over the same window.\n"]
     rules = {
         "Random (all days)": pd.Series(True, index=panel.index),
         "Momentum: r30 > 0": panel["r30"] > 0,
@@ -130,7 +155,7 @@ def main() -> str:
     lines += [fmt(rt), "", "Per-year hit rate for the momentum rule (stability check):\n"]
     mom = panel[(panel["r30"] > 0).fillna(False)].dropna(subset=["label"])
     lines += [fmt(mom.groupby(mom.index.year).agg(n=("label", "size"), hit_rate=("label", lambda s: (s == 1).mean()), avg_7d_ret_after_cost=("fwd_ret", "mean"))), ""]
-    lines += ["## 7. Plain-language reading\n", "_(filled in by hand after reviewing the tables; see the summary in the session notes.)_\n"]
+    lines += ["## 7. Plain-language reading (written after reviewing the tables above; re-check when they are regenerated)\n", READING]
     text = "\n".join(lines)
     (ROOT / "docs/research/01_exploratory_majors.md").write_text(text)
     return text

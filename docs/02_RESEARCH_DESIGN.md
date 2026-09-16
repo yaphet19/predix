@@ -76,6 +76,13 @@ P&L vs. buy-and-hold BTC and vs. equal-weight top-10, Brier score and reliabilit
 **If pooled after-cost P&L does not beat hold-BTC with a plausible margin, say so and do not ship
 that module's BUY-CANDIDATE signals** (WATCH/AVOID from the safety layer still ship).
 
+## 7b. Confidence definition (refinement, 2026-09-16)
+
+The raw "+X% before −Y%" event has a ~20–35% base rate on majors, so a 58% threshold on it would never fire.
+**Confidence shown to the user = calibrated P(the trade is profitable after costs under the exit rules)**, i.e.
+P(triple-barrier realized return > 0). The triple-barrier hit/stop rates are still reported for the selected signals.
+AVOID for majors is relative: confidence below (base rate − 8 pts); WATCH when it is near the base rate ("no edge").
+
 ## 8. Calibration
 
 Isotonic regression fit on validation folds' out-of-sample probabilities; dashboard shows

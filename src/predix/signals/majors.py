@@ -42,7 +42,11 @@ def generate(as_of: datetime | None = None) -> pd.DataFrame:
     prob = iso.predict(np.clip(raw, 1e-4, 1 - 1e-4))
     contrib = model.predict(latest[FEATURES], pred_contrib=True)[:, :-1]
     cfg = settings()
-    thr, avoid = cfg["risk"]["confidence_buy_min"]["majors"], cfg["risk"]["confidence_avoid_below"]
+    thr = cfg["risk"]["confidence_buy_min"]["majors"]
+    # The model's probability equals the base rate when it has nothing to say. AVOID only when it is clearly below that.
+    br = db.query("SELECT value FROM model_metrics WHERE model_version=? AND metric='pooled_base_rate'", [art["version"]])
+    base = float(br.iloc[0]["value"]) if not br.empty else 0.4
+    avoid = min(cfg["risk"]["confidence_avoid_below"], base - 0.08)
     ex = cfg["exits"]["majors"]
     now = datetime.now(timezone.utc)
     rows = []
@@ -56,6 +60,8 @@ def generate(as_of: datetime | None = None) -> pd.DataFrame:
         reasons = "; ".join(pos + neg)
         if regime_off:
             reasons = "Market regime is RISK-OFF (BTC down over 7 and 30 days): no new majors buys. " + reasons
+        if action == "WATCH" and abs(p - base) < 0.05:
+            reasons = f"Model sees no edge here (confidence {p:.0%} ≈ base rate {base:.0%}). " + reasons
         stop = min(max(ex["stop_pct"], ex["atr_mult"] * float(r.get("atr14", 0) or 0) * 100), ex["stop_cap_pct"])
         size = cfg["risk"]["majors_core"]["per_position_pct"] if r["symbol"] in CORE else cfg["risk"]["majors_other"]["per_position_pct"]
         size = size * (1.0 if p >= 0.65 else 0.6)

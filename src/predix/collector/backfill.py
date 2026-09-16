@@ -30,6 +30,14 @@ def majors(start_month: str = "2023-01", symbols: list[str] | None = None, metri
             if f is not None:
                 db.connect().execute("DELETE FROM funding WHERE symbol=? AND source='binance_vision' AND strftime(ts, '%Y-%m')=?", [s, ym]).close()
                 db.insert_df("funding", f)
+        # current month is not in the monthly archive yet: fill day by day up to yesterday
+        have = db.query("SELECT MAX(ts) AS m FROM majors_ohlcv WHERE symbol=? AND source='binance_vision'", [s]).iloc[0]["m"]
+        day = (pd.Timestamp(have, tz="UTC") + pd.Timedelta(days=1)).normalize() if pd.notna(have) else None
+        while day is not None and day < pd.Timestamp.now(tz="UTC").normalize():
+            k = bv.spot_klines_day(s, day.strftime("%Y-%m-%d"))
+            if k is not None:
+                db.insert_df("majors_ohlcv", k)
+            day += pd.Timedelta(days=1)
         log.info("%s klines/funding done", s)
         # daily metrics (OI, long/short) for the last N days
         for d in range(metrics_days, 0, -1):
