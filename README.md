@@ -1,35 +1,45 @@
 # predix — advisory crypto market intelligence (memecoins + majors)
 
-Advisory only: never holds keys, never trades. Paper-trading first. No Telegram; the dashboard is the single surface.
+Advisory only: never holds keys, never trades. Paper-trading first, honest track record on the dashboard.
 
 ## Run it (beginner steps)
 
 ```bash
 git clone https://github.com/yaphet19/predix && cd predix
-pip install uv                      # once, if you don't have it
+pip install uv                          # once
 uv venv && uv pip install -e ".[dev]"
-cp .env.example .env                # then paste your free keys into .env (never commit it)
-uv run pytest                       # should say "passed"
-uv run predix dashboard             # opens http://localhost:8501
+cp .env.example .env                    # paste your free keys (Helius, Etherscan, CoinGecko); never commit .env
+uv run pytest                           # all tests should pass
+uv run predix load-seed                 # loads committed history (majors 2023→, Fear & Greed, early memecoin data)
+uv run predix train                     # walk-forward evaluation of the majors models (~2 min)
+uv run predix run                       # start the collectors + paper trading; leave this running (terminal 1)
+uv run predix dashboard                 # http://localhost:8501 (terminal 2)
 ```
 
-Command line extras: `uv run predix check solana <mint>` runs the safety gate on one token;
-`uv run predix health` probes every data source.
+`predix run` discovers new tokens every 2 minutes, snapshots them every 5, safety-checks them, publishes the memecoin
+watchlist, runs the majors signal + paper-trading cycle daily at 00:20 UTC, and marks paper equity every 15 minutes.
 
-## Free public URL (optional)
+Extras: `predix check solana <mint>` (one-off safety check), `predix health`, `predix research` (regenerates the
+reports in `docs/research/`), `predix backfill 2023-01` (re-download majors history yourself instead of the seed).
 
-Deploy on Streamlit Community Cloud, free: sign in at https://share.streamlit.io with GitHub,
-"New app", pick this repo and branch, main file `src/predix/dashboard/app.py`, and paste your
-keys under Advanced settings → Secrets as `HELIUS_API_KEY="..."` etc. It gives a
-`https://<name>.streamlit.app` URL.
+## Public URL (optional)
 
-## What works today
+Streamlit Community Cloud is free: https://share.streamlit.io → New app → this repo, main file
+`src/predix/dashboard/app.py`, keys under Advanced settings → Secrets. Note the cloud app only shows what is in the
+committed seed unless you also run `predix run` somewhere that shares its database.
 
-- Market Overview: live majors, regime label, Fear & Greed, funding/open interest, memecoin trending feed.
-- Token Safety Check: GoPlus + RugCheck + Honeypot.is with the project's hard rules; one token or screen the trending feed.
-- Data Source Health: live probe of 22 sources plus the collector's own call log.
-- Beginner's Guide.
-- Signals, Paper Trading and Model Performance pages show honest empty states until models are validated.
+## What the dashboard shows
+
+| Page | Content |
+|---|---|
+| Market Overview | Live majors, regime label, Fear & Greed, funding/open interest, raw memecoin trending feed |
+| Signals & Alerts | Majors BUY-CANDIDATE/WATCH/AVOID with calibrated confidence and exit rules; memecoin safety-gated watchlist with "why this could go to zero" |
+| Token Safety Check | Run GoPlus + RugCheck + Honeypot.is on any token or screen the trending feed |
+| Paper Trading vs Baseline | System equity vs hold-BTC and equal-weight top-10, every hypothetical trade with costs |
+| Model Performance | Walk-forward metrics for rules / logit / gradient boosting, reliability plot, ship / do-not-ship verdict |
+| Data Source Health | Live probe of 22 feeds and the collector's success rate |
+| Research & Reports | The generated research reports and the design docs |
+| Beginner's Guide | Liquidity, slippage, rug pulls, market cap, funding, how to read a signal |
 
 ## Docs
 
@@ -37,4 +47,5 @@ keys under Advanced settings → Secrets as `HELIUS_API_KEY="..."` etc. It gives
 - `docs/01_DATA_SOURCES.md` — ranked sources, live reachability, cost table
 - `docs/02_RESEARCH_DESIGN.md` — labels, leakage rules, slippage, validation, calibration
 - `docs/03_RISK_RULES.md` — position sizing, exits, confidence gating
-- `docs/04_HANDOFF.md` — exact next tasks
+- `docs/04_HANDOFF.md` — status and next tasks
+- `docs/research/` — generated findings and the go/no-go report

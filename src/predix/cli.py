@@ -5,6 +5,8 @@
   predix train              walk-forward evaluation + final majors model
   predix daily              majors signals + paper-trading step (also runs daily inside `predix run`)
   predix research           regenerate research reports
+  predix load-seed          load the committed history seed into an empty database (do this first on a fresh clone)
+  predix export-seed        refresh data/seed/*.parquet from the live database
   predix check <chain> <address>
   predix health
 """
@@ -47,9 +49,14 @@ def main(argv: list[str] | None = None) -> int:
         majors_cycle(); print(mark())
         return 0
     if cmd == "research":
-        from .research import majors_exploratory
+        from .research import majors_exploratory, memecoin_exploratory
         majors_exploratory.main(); print("wrote docs/research/01_exploratory_majors.md")
+        memecoin_exploratory.main(); print("wrote docs/research/02_exploratory_memecoins.md")
         return 0
+    if cmd == "export-seed":
+        from .seed import export; export(); return 0
+    if cmd == "load-seed":
+        from .seed import load; load(); return 0
     if cmd == "health":
         from .dashboard.views.health import PROBES, _probe
         for row in PROBES:
