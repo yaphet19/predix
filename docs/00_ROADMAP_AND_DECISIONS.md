@@ -1,6 +1,6 @@
 # Predix: Crypto Market Intelligence — Roadmap & Architecture Decisions
 
-Status: DESIGN COMPLETE, IMPLEMENTATION NOT STARTED. This document is the source of truth for
+Status: Phase 0 skeleton, safety layer, and dashboard shell are BUILT and tested; collectors, backfill, research, models and paper trading are NOT started. This document is the source of truth for
 any session that continues the work. Read `docs/04_HANDOFF.md` for the exact task list.
 
 ## What this is (plain language)
@@ -26,7 +26,7 @@ max position size, invalidation (exit) rule, and for memecoins a "why this could
 | Models | Rules baseline → LightGBM (with monotonic constraints where sensible) → isotonic calibration | Tabular data, small-ish samples; GBMs win here. Sequence models only if they beat GBM in walk-forward. |
 | Labels | Triple-barrier (see `02_RESEARCH_DESIGN.md`) | Directly answers "would a take-profit hit before a stop?" |
 | Dashboard | Streamlit (`predix dashboard`) | Fastest path to a usable UI; includes a beginner's guide page. |
-| Alerts | Telegram bot (`python-telegram-bot`) | User preference; free. |
+| Alerts | In-dashboard alert feed (no Telegram, per user) | Dashboard is the single surface; a signals log table drives an "Alerts" panel. |
 | Tests | pytest + `respx` for recorded HTTP fixtures | Connectors tested offline against saved responses. |
 | Config | `.env` for keys, `config/settings.yaml` for everything else | Keys never in git. |
 
@@ -59,7 +59,7 @@ max position size, invalidation (exit) rule, and for memecoins a "why this could
 | 5 | Features + triple-barrier labels + leakage tests | Leakage test passes; label distribution reported |
 | 6 | Baselines → LightGBM → calibration, walk-forward eval | Metrics table incl. after-cost P&L, drawdown, reliability |
 | 7 | Paper-trading simulator + risk layer | Runs daily, logs hypothetical fills with slippage |
-| 8 | Telegram alerts + Streamlit dashboard + beginner guide | User receives signals; dashboard shows all required panels |
+| 8 | Streamlit dashboard with alert feed + beginner guide | Dashboard shows all required panels |
 | 9 | 4–6 weeks paper trading, then go/no-go report | `docs/research/03_go_no_go.md` |
 
 **Important honesty note:** memecoin model training needs *point-in-time* data that we collect
@@ -83,7 +83,7 @@ predix/
     models/ (baselines.py, gbm.py, calibrate.py, evaluate.py, walkforward.py)
     paper/ (simulator.py, slippage.py, risk.py, baselines.py)
     signals/ (memecoin.py, majors.py, explain.py)
-    alerts/telegram.py
+    alerts/feed.py            # writes alert rows the dashboard shows
     dashboard/ (app.py, pages/...)
     cli.py                    # predix run|backfill|train|paper|dashboard|health
   tests/ (fixtures/ recorded JSON; test_connectors.py; test_leakage.py; test_labels.py; ...)

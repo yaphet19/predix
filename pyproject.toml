@@ -1,0 +1,32 @@
+[project]
+name = "predix"
+version = "0.1.0"
+description = "Advisory crypto market intelligence: memecoin screening and majors analysis. Never trades."
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "tenacity>=8.3",
+    "duckdb>=1.0",
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "streamlit>=1.38",
+    "plotly>=5.22",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.2", "respx>=0.21"]
+
+[project.scripts]
+predix = "predix.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/predix"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

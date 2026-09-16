@@ -21,7 +21,7 @@ means geo-block or requires auth, not that the source is dead. Verify from the u
 | 12 | **CoinGecko** free | Top-50 universe, market caps, categories, coin metadata | 200 | ~30 req/min no key; Demo key raises limits (free). |
 | 13 | **CoinMarketCap data-api** (`api.coinmarketcap.com/data-api/v3`) | Alternate listings | 200 | Unofficial web endpoint — prefer CoinGecko; pro-api needs free key. |
 | 14 | **Solana public RPC** (`api.mainnet-beta.solana.com`) | `getTokenLargestAccounts`, supply, mint/freeze authority, tx counts | 200 | Rate-limited; use Helius (free key) for anything heavy. |
-| 15 | **Etherscan v2** (`api.etherscan.io/v2/api?chainid=…`) | Base + ETH holders, deployer wallet history, contract verified? | 200 | One free key covers Base (chainid 8453) and ETH (1). **Ask user for key.** |
+| 15 | **Etherscan v2** (`api.etherscan.io/v2/api?chainid=…`) | Base + ETH holders, deployer wallet history, contract verified? | 200 | Free key works for ETH (chainid 1) only; **Base (8453) now requires a paid Etherscan plan** (verified 2026-09-16). Use Basescan-free alternatives: GoPlus holder data + Helius-style RPC via Alchemy free tier for Base. |
 | 16 | **Jupiter lite-api** (`lite-api.jup.ag/tokens/v2/recent`, `/price/v3`) | Recent Solana tokens, prices, "organic score" | 200 | Free, no key. |
 | 17 | **Raydium v3** (`api-v3.raydium.io/pools/info/list`) | New Raydium pools (post-pump.fun graduation) | 200 | Free. |
 | 18 | **RSS**: CoinDesk (feedburner), Decrypt, The Block, Cointelegraph | News flow, keyword hits per asset | 200 | Free. |
@@ -33,7 +33,6 @@ means geo-block or requires auth, not that the source is dead. Verify from the u
 | **Helius** (Solana RPC + DAS + webhooks) | Holder snapshots, deployer wallet history, smart-money tracking | Free tier 1M credits/mo | **Yes, get the free key.** Core for Solana on-chain features. |
 | **Etherscan** (covers Base) | As above | Free | **Yes.** |
 | **CoinGecko Demo key** | Higher limits, historical market data | Free | Yes. |
-| **Telegram Bot token** | Alerts | Free | Required for alerts. |
 | **Telegram API id/hash** (Telethon, public channels only) | Channel mention velocity | Free | Yes, but read-only on public channels; no fake accounts. |
 | **Reddit OAuth app** | r/CryptoCurrency, r/SolanaMemeCoins… (403 without auth) | Free | Yes. |
 | **YouTube Data API key** | Video mention counts | Free (10k units/day) | Marginal; do later. |

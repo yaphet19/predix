@@ -1,13 +1,13 @@
 # Handoff: exact tasks for the next session
 
-Context: the design docs (00–03) were written by a short high-judgment session. Nothing is
+Context: design docs 00–03, the DuckDB schema, HTTP layer, safety layer (GoPlus/RugCheck/Honeypot.is) and the 7-page Streamlit dashboard exist and run (`uv run pytest`, `predix dashboard`). Nothing else is
 implemented yet. Follow the docs; if you deviate, record why in `docs/DECISIONS_LOG.md`.
 
 ## Do in this order
 
 1. **Skeleton (Phase 0).** `uv init`, `pyproject.toml` with deps: httpx, tenacity, duckdb,
    pyarrow, pandas, numpy, lightgbm, scikit-learn, apscheduler, pydantic-settings, pyyaml,
-   streamlit, plotly, python-telegram-bot, feedparser, pytest, respx. Create the layout in
+   streamlit, plotly, feedparser, pytest, respx. Create the layout in
    `00_ROADMAP_AND_DECISIONS.md`. Implement `core/http.py` (retries, per-source token bucket,
    response cache to Parquet with `collected_at`), `core/db.py`, `core/schema.sql`,
    `core/health.py` (last success, error rate per source), `cli.py`.
@@ -25,15 +25,15 @@ implemented yet. Follow the docs; if you deviate, record why in `docs/DECISIONS_
 6. **Features/labels/leakage test (Phase 5).** Write `tests/test_leakage.py` exactly as rule 1.
 7. **Models + walk-forward (Phase 6).** Ladder in §6; metrics in §7; calibration in §8.
 8. **Paper trading + risk (Phase 7).** Rules in `03_RISK_RULES.md`.
-9. **Telegram + dashboard + beginner guide (Phase 8).** Dashboard pages: Signals, Safety,
+9. **Dashboard + alert feed + beginner guide (Phase 8). No Telegram (user decision).** Dashboard pages: Signals, Safety,
    Paper P&L vs baseline, Model accuracy over time (reliability + rolling precision),
    Data-source health, Beginner's guide (liquidity, rug pull, market cap, slippage, signals).
 10. After each phase, write the plain-English summary the user asked for.
 
 ## Ask the user for (free unless noted)
 
-- Helius API key; Etherscan API key (covers Base); CoinGecko Demo key; Telegram bot token +
-  their chat id; Telegram API id/hash for Telethon (public channels only); Reddit OAuth app
+- Helius API key; Etherscan API key (ETH only; Base needs paid plan, use Alchemy free tier for Base RPC); CoinGecko Demo key;
+  Telegram API id/hash for Telethon (public channels only, data source not alerts); Reddit OAuth app
   id/secret. Optional later: YouTube Data key. Paid, not yet: X/Twitter Basic, Birdeye.
 
 ## Known environment facts (from probes on 2026-09-16)
