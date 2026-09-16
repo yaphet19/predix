@@ -16,7 +16,7 @@ from . import db
 UA = "predix-research/0.1 (advisory research tool)"
 
 # Per-source calls-per-minute ceilings, kept under each free tier's published limit.
-RATE_LIMITS = {"geckoterminal": 25, "dexscreener": 250, "goplus": 25, "rugcheck": 25, "honeypot_is": 40, "coinbase": 8 * 60, "okx": 15 * 60, "coingecko": 25}
+RATE_LIMITS = {"geckoterminal": 12, "dexscreener": 250, "goplus": 25, "rugcheck": 25, "honeypot_is": 40, "coinbase": 8 * 60, "okx": 15 * 60, "coingecko": 25}
 
 
 class _Bucket:
@@ -24,7 +24,7 @@ class _Bucket:
 
     def __init__(self, rate: int):
         import threading
-        self.rate, self.tokens, self.last, self.lock = rate, float(rate), time.monotonic(), threading.Lock()
+        self.rate, self.tokens, self.last, self.lock = rate, float(rate) / 3, time.monotonic(), threading.Lock()
 
     def take(self) -> None:
         while True:

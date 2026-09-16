@@ -207,11 +207,12 @@ def _mc_price(p: pd.Series) -> float | None:
 
 def mark_to_market() -> pd.DataFrame:
     rows = []
+    ts = _now()
     for s in STRATEGIES:
         if _state(s) is None:
             continue
         fn = _mc_price if s == "memecoin_rules" else (lambda p: (_latest_majors_price(p["symbol"]) or (None,))[0])
-        rows.append(dict(ts=_now(), strategy=s, equity=_equity(s, fn)))
+        rows.append(dict(ts=ts, strategy=s, equity=_equity(s, fn)))
     df = pd.DataFrame(rows)
     db.insert_df("paper_equity", df)
     return df

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -26,8 +27,10 @@ def render() -> None:
         )
         return
 
-    piv = eq.pivot(index="ts", columns="strategy", values="equity").ffill()
-    start = piv.iloc[0]
+    eq["ts"] = pd.to_datetime(eq["ts"]).dt.floor("min")
+    piv = eq.groupby(["ts", "strategy"])["equity"].last().unstack().ffill().bfill()
+    start = piv.apply(lambda c: c.dropna().iloc[0])
+    st.caption(f"Paper trading since {piv.index.min():%Y-%m-%d %H:%M} UTC · start capital $10,000 per strategy · {len(piv)} equity marks")
     ret = (piv.iloc[-1] / start - 1) * 100
     dd = ((piv / piv.cummax()) - 1).min() * 100
     cols = st.columns(len(piv.columns))
