@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from predix.connectors import dex, markets
-from predix.dashboard.ui import banner, fmt_pct, fmt_usd, page_setup
+from predix.dashboard.ui import banner, fmt_pct, fmt_usd, page_setup, table
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -78,6 +78,21 @@ def render() -> None:
            f'BTC 7d {fmt_pct(reg["btc_7d"]*100)} · 30d {fmt_pct(reg["btc_30d"]*100)} · '
            f'Fear &amp; Greed {reg["fng"]} ({fng["value_classification"].iloc[-1]})<br>'
            f'<span class="px-muted">{reg["note"]}</span>')
+
+    status = table("""SELECT (SELECT COUNT(*) FROM tokens) AS tokens, (SELECT COUNT(*) FROM tokens WHERE first_seen_at > now() - INTERVAL 24 HOUR) AS tokens_24h,
+                             (SELECT COUNT(DISTINCT chain || address) FROM safety_checks) AS checked, (SELECT COUNT(*) FROM safety_checks WHERE verdict='FAIL') AS fails,
+                             (SELECT MAX(collected_at) FROM token_snapshots) AS last_snap, (SELECT COUNT(*) FROM signals WHERE expires_at > now()) AS live_signals,
+                             (SELECT COUNT(*) FROM paper_trades) AS paper_trades""")
+    if not status.empty:
+        r = status.iloc[0]
+        last = pd.Timestamp(r["last_snap"]) if pd.notna(r["last_snap"]) else None
+        age = f"{(pd.Timestamp.utcnow().tz_localize(None) - last.tz_localize(None)).total_seconds()/60:.0f} min ago" if last is not None else "never"
+        s1, s2, s3, s4, s5 = st.columns(5)
+        s1.metric("Tokens in universe", int(r["tokens"]), f"+{int(r['tokens_24h'])} in 24h", delta_color="off")
+        s2.metric("Safety-checked", int(r["checked"]), f"{int(r['fails'])} FAIL verdicts", delta_color="off")
+        s3.metric("Last collector snapshot", age, help="If this is more than ~10 minutes, `predix run` is not running.")
+        s4.metric("Live signals", int(r["live_signals"]))
+        s5.metric("Paper trades so far", int(r["paper_trades"]))
 
     c1, c2, c3, c4 = st.columns(4)
     btc, eth, sol = (majors.set_index("Asset").loc[s] for s in ["BTC", "ETH", "SOL"])
