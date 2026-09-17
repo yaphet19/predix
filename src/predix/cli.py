@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         import logging
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         from .collector.tick import tick
+        logging.getLogger("httpx").setLevel(logging.WARNING)   # httpx logs full URLs, which for Helius include the key
         for k, v in tick().items(): print(f"{k:<20} {v}")
         return 0
     if cmd == "sync":

@@ -41,6 +41,7 @@ def mark() -> None:
 def run(once: bool = False) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log = logging.getLogger("predix")
+    logging.getLogger("httpx").setLevel(logging.WARNING)   # httpx logs full URLs, which for Helius include the key
     if once:
         for name in ["discover", "snapshot_young", "safety_new", "holders", "majors_hourly", "derivatives", "fear_greed_daily"]:
             log.info("%s -> %s", name, getattr(jobs, name)())
