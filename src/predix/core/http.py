@@ -16,7 +16,7 @@ from . import db
 UA = "predix-research/0.1 (advisory research tool)"
 
 # Per-source calls-per-minute ceilings, kept under each free tier's published limit.
-RATE_LIMITS = {"geckoterminal": 12, "dexscreener": 250, "goplus": 25, "rugcheck": 25, "honeypot_is": 40, "coinbase": 8 * 60, "okx": 15 * 60, "coingecko": 25}
+RATE_LIMITS = {"geckoterminal": 12, "dexscreener": 250, "goplus": 25, "rugcheck": 25, "honeypot_is": 40, "coinbase": 8 * 60, "okx": 15 * 60, "coingecko": 25, "helius": 300}
 
 
 class _Bucket:
@@ -77,6 +77,30 @@ def get_json(source: str, url: str, params: dict | None = None, headers: dict | 
     t0 = time.perf_counter()
     try:
         r = _get(url, params, headers)
+        ms = (time.perf_counter() - t0) * 1000
+        if r.status_code >= 400:
+            _record(source, False, r.status_code, ms, r.text[:200])
+            raise SourceError(f"{source}: HTTP {r.status_code}")
+        _record(source, True, r.status_code, ms, None)
+        return r.json()
+    except httpx.HTTPError as e:
+        _record(source, False, None, (time.perf_counter() - t0) * 1000, str(e)[:200])
+        raise SourceError(f"{source}: {e}") from e
+
+
+@retry(stop=stop_after_attempt(3), wait=wait_exponential(min=1, max=8),
+       retry=retry_if_exception_type(httpx.TransportError), reraise=True)
+def _post(url: str, body, headers: dict | None) -> httpx.Response:
+    with httpx.Client(timeout=_TIMEOUT, headers={"User-Agent": UA, **(headers or {})}) as c:
+        return c.post(url, json=body)
+
+
+def post_json(source: str, url: str, body, headers: dict | None = None):
+    """JSON POST with the same throttling, retries and health logging as get_json."""
+    throttle(source)
+    t0 = time.perf_counter()
+    try:
+        r = _post(url, body, headers)
         ms = (time.perf_counter() - t0) * 1000
         if r.status_code >= 400:
             _record(source, False, r.status_code, ms, r.text[:200])

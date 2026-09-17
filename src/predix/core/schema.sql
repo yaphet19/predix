@@ -63,3 +63,12 @@ CREATE TABLE IF NOT EXISTS paper_positions (
 CREATE TABLE IF NOT EXISTS paper_state (
     strategy TEXT, cash DOUBLE, started_at TIMESTAMP, start_capital DOUBLE, updated_at TIMESTAMP
 );
+-- Solana holder snapshots (Helius RPC), point-in-time; pool/program-owned accounts are separated from wallets
+CREATE TABLE IF NOT EXISTS holder_snapshots (
+    chain TEXT, address TEXT, collected_at TIMESTAMP, supply DOUBLE, top1_wallet_pct DOUBLE, top10_wallet_pct DOUBLE,
+    top20_wallet_pct DOUBLE, pool_pct DOUBLE, n_wallets_gt_1pct INTEGER, n_accounts INTEGER, source TEXT
+);
+-- Cadence bookkeeping for `predix tick` (stateless runners such as GitHub Actions)
+CREATE TABLE IF NOT EXISTS job_runs (
+    job TEXT, ran_at TIMESTAMP, result TEXT
+);

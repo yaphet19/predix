@@ -38,6 +38,14 @@ schedules_min:
   token_stats_old: 60
   majors_ohlcv: 60
   derivatives: 15
+  holders: 15
   daily: 1440
 
 paper_trading: {min_weeks: 4, min_memecoin_trades: 30, min_majors_trades: 15}
+
+# Helius holder snapshots: 4 RPC credits per token; 60 tokens x 96 runs/day ~ 0.7M credits/month (free tier is ~1M)
+holders: {max_tokens_per_run: 60, max_age_h: 24}
+
+# Where a dashboard without its own collector fetches the latest data (written by .github/workflows/collect.yml).
+# Set PREDIX_DATA_URL to override, PREDIX_REMOTE_DATA=0 to disable. Private repo: also set GITHUB_TOKEN (read-only).
+remote_data: {url: "https://raw.githubusercontent.com/yaphet19/predix/data/data/seed", refresh_min: 5}

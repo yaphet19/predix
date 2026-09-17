@@ -42,7 +42,7 @@ def run(once: bool = False) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     log = logging.getLogger("predix")
     if once:
-        for name in ["discover", "snapshot_young", "safety_new", "majors_hourly", "derivatives", "fear_greed_daily"]:
+        for name in ["discover", "snapshot_young", "safety_new", "holders", "majors_hourly", "derivatives", "fear_greed_daily"]:
             log.info("%s -> %s", name, getattr(jobs, name)())
         memecoin_cycle(); majors_cycle(); mark()
         return
@@ -57,6 +57,7 @@ def run(once: bool = False) -> None:
     sched.add_job(jobs.derivatives, "interval", minutes=s["derivatives"], id="derivatives")
     sched.add_job(jobs.fear_greed_daily, "interval", minutes=s["daily"], id="fng")
     sched.add_job(jobs.source_down_alerts, "interval", minutes=30, id="health_alerts")
+    sched.add_job(jobs.holders, "interval", minutes=s.get("holders", 15), id="holders")
     sched.add_job(memecoin_cycle, "interval", minutes=5, id="memecoin_cycle")
     sched.add_job(majors_cycle, "cron", hour=0, minute=20, id="majors_cycle")     # once a day after the daily bar closes
     sched.add_job(mark, "interval", minutes=15, id="mark_to_market")

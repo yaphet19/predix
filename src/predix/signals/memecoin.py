@@ -60,9 +60,15 @@ def generate() -> pd.DataFrame:
         WITH last_snap AS (SELECT * FROM token_snapshots QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1),
              prev_snap AS (SELECT chain, address, liquidity_usd AS liq_prev, price_usd AS price_prev FROM token_snapshots
                            WHERE collected_at < now() - INTERVAL 55 MINUTE QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1),
-             last_safe AS (SELECT * FROM safety_checks QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY checked_at DESC) = 1)
-        SELECT t.chain, t.address, COALESCE(t.symbol, c.symbol) AS symbol, t.name, t.first_seen_at, t.pair_created_at, s.*, p.liq_prev, p.price_prev, c.verdict, c.score, c.facts, c.reasons AS safety_reasons
+             last_safe AS (SELECT * FROM safety_checks QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY checked_at DESC) = 1),
+             last_hold AS (SELECT chain, address, top1_wallet_pct AS h_top1, top10_wallet_pct AS h_top10, collected_at AS h_at FROM holder_snapshots
+                           WHERE collected_at > now() - INTERVAL 2 HOUR QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1),
+             prev_hold AS (SELECT chain, address, top10_wallet_pct AS h_top10_prev FROM holder_snapshots
+                           WHERE collected_at < now() - INTERVAL 55 MINUTE QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1)
+        SELECT t.chain, t.address, COALESCE(t.symbol, c.symbol) AS symbol, t.name, t.first_seen_at, t.pair_created_at, s.*, p.liq_prev, p.price_prev, c.verdict, c.score, c.facts, c.reasons AS safety_reasons,
+               h.h_top1, h.h_top10, hp.h_top10_prev
         FROM tokens t JOIN last_snap s USING (chain, address) LEFT JOIN prev_snap p USING (chain, address) LEFT JOIN last_safe c USING (chain, address)
+             LEFT JOIN last_hold h USING (chain, address) LEFT JOIN prev_hold hp USING (chain, address)
         WHERE t.first_seen_at > now() - INTERVAL 72 HOUR
           AND s.collected_at > now() - INTERVAL 2 HOUR
           AND NOT (COALESCE(c.verdict, '') = 'FAIL' AND s.liquidity_usd < 1000)   -- dead + failed: nothing left to say""")
@@ -89,18 +95,27 @@ def generate() -> pd.DataFrame:
             action, reasons = "AVOID", [f"Too expensive to trade: liquidity ${liq:,.0f}, round-trip cost ~{cost:.0f}%"]
         else:
             top10 = facts.get("top10_pct")
+            # Helius wallet-only concentration (pool vaults excluded) is more honest than the safety sources' raw top-10; prefer it when fresh
+            h_top10 = float(r["h_top10"]) if pd.notna(r.get("h_top10")) else None
+            h_top1 = float(r["h_top1"]) if pd.notna(r.get("h_top1")) else None
+            h_chg = (h_top10 - float(r["h_top10_prev"])) if h_top10 is not None and pd.notna(r.get("h_top10_prev")) else None
+            if h_top10 is not None:
+                top10 = h_top10
+            holders_ok = (h_top1 is None or h_top1 < 30) and (h_chg is None or h_chg < 10)      # no single whale, no accumulation into few wallets
             buys, sells = int(r["buys_1h"] or 0), int(r["sells_1h"] or 0)
             liq_chg = (liq / float(r["liq_prev"]) - 1) * 100 if pd.notna(r.get("liq_prev")) and r["liq_prev"] else None
             lp_secured = max(facts.get("lp_locked_pct") or 0, facts.get("lp_burned_pct") or 0)
             lp_ok = lp_secured >= 50 or facts.get("lp_lock_applicable") is False      # V3-style pools have no lockable LP
             rule_ok = (25_000 <= liq <= 3_000_000 and age_h is not None and age_h < 48 and buys > sells and (top10 is None or top10 < 40)
                        and (liq_chg is None or liq_chg > -20) and not r["boosted"] and r["verdict"] == "PASS" and lp_ok
-                       and (r["chain"], r["address"]) not in recently_traded)
+                       and holders_ok and (r["chain"], r["address"]) not in recently_traded)
             if not lp_ok and r["verdict"] == "PASS":
                 reasons.append("liquidity lock not verified (blocks rules baseline)")
             reasons = [f"safety {r['verdict']} ({int(r['score'])}/100)", f"liquidity ${liq:,.0f}", f"1h buys/sells {buys}/{sells}",
                        f"24h volume ${float(r['vol_24h'] or 0):,.0f}", f"1h change {float(r['chg_1h'] or 0):+.0f}%"]
-            if top10 is not None:
+            if h_top10 is not None:
+                reasons.append(f"top-10 wallets hold {h_top10:.0f}% (pools excluded)" + (f", {h_chg:+.0f} pts in 1h" if h_chg is not None else "") + (f", largest wallet {h_top1:.0f}%" if h_top1 else ""))
+            elif top10 is not None:
                 reasons.append(f"top-10 hold {top10:.0f}%")
             if liq_chg is not None:
                 reasons.append(f"liquidity 1h {liq_chg:+.0f}%")

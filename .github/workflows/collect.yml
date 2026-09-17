@@ -1,0 +1,52 @@
+# Runs the collectors + paper trading every 15 minutes on GitHub's servers, so nothing depends on a laptop being on.
+# State (the whole DuckDB as Parquet) lives on the orphan branch `data`, force-pushed each run so the repo never grows.
+# Secrets (Settings -> Secrets and variables -> Actions): HELIUS_API_KEY (holder snapshots), COINGECKO_DEMO_KEY (optional).
+# Note: GitHub only runs schedules from the default branch, and pauses them after 60 days without commits.
+name: collect
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: collect
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
+      PREDIX_REMOTE_DATA: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv venv && uv pip install -e .
+      - name: Restore state from the data branch (falls back to the committed seed)
+        run: |
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            rm -rf data/seed data/models
+            git --work-tree=. checkout origin/data -- data/seed data/models 2>/dev/null || git --work-tree=. checkout origin/data -- data/seed
+            git reset -q
+            echo "restored from data branch"
+          fi
+          uv run predix load-seed --replace
+      - name: Train the majors model once if missing
+        run: test -f data/models/majors_lgbm_v1.joblib || uv run predix train
+      - name: Tick
+        run: uv run predix tick
+      - name: Export and push state
+        run: |
+          uv run predix export-seed
+          git config user.name "predix-bot"
+          git config user.email "predix-bot@users.noreply.github.com"
+          git checkout --orphan data-next
+          git rm -rfq --cached .
+          git add -f data/seed data/models
+          git commit -qm "state $(date -u +%FT%TZ)"
+          git push -f origin data-next:data

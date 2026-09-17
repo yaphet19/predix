@@ -1,6 +1,6 @@
 # Predix: Crypto Market Intelligence — Roadmap & Architecture Decisions
 
-Status: Phase 0 skeleton, safety layer, and dashboard shell are BUILT and tested; collectors, backfill, research, models and paper trading are NOT started. This document is the source of truth for
+Status (2026-09-17): Phases 0–8 built; Phase 9 (paper-trading weeks) running. Cloud runner: GitHub Actions `predix tick` every 15 min + Streamlit Community Cloud dashboard (README). This document is the source of truth for
 any session that continues the work. Read `docs/04_HANDOFF.md` for the exact task list.
 
 ## What this is (plain language)
@@ -21,7 +21,7 @@ max position size, invalidation (exit) rule, and for memecoins a "why this could
 | Language | Python 3.11 | Every data/ML library we need; a beginner can read it. |
 | Package mgmt | `uv` (already installed) | Fast, lockfile, one command setup. |
 | Database | **DuckDB** (file `data/predix.duckdb`) + Parquet for raw snapshots | Zero-ops, columnar, handles tens of millions of time-series rows on a laptop. Postgres is overkill for one user. Raw API responses are also written to Parquet so we can rebuild anything and prove "no lookahead" (every row carries `collected_at`). |
-| Scheduler | APScheduler in a single long-running process (`predix run`) | No Airflow/cron complexity. One process, one log. |
+| Scheduler | APScheduler in a single long-running process (`predix run`); `predix tick` for stateless runners (GitHub Actions every 15 min, state on the `data` branch) | No Airflow/cron complexity. One process, one log; or zero machines. |
 | HTTP | `httpx` + `tenacity` retries + per-source token-bucket rate limiter | Respect free-tier limits; sources fail independently. |
 | Models | Rules baseline → LightGBM (with monotonic constraints where sensible) → isotonic calibration | Tabular data, small-ish samples; GBMs win here. Sequence models only if they beat GBM in walk-forward. |
 | Labels | Triple-barrier (see `02_RESEARCH_DESIGN.md`) | Directly answers "would a take-profit hit before a stop?" |

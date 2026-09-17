@@ -1,6 +1,8 @@
 """predix command line.
   predix dashboard          web UI
   predix run [--once]       scheduled collectors (or one pass)
+  predix tick               one stateless pass with cadence guards (what GitHub Actions runs every 15 min)
+  predix sync               pull the latest data pushed by the cloud collector (the dashboard does this automatically)
   predix backfill [YYYY-MM] majors history from Binance Vision
   predix train              walk-forward evaluation + final majors model
   predix daily              majors signals + paper-trading step (also runs daily inside `predix run`)
@@ -36,6 +38,15 @@ def main(argv: list[str] | None = None) -> int:
         from .collector.scheduler import run
         run(once="--once" in argv)
         return 0
+    if cmd == "tick":
+        import logging
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        from .collector.tick import tick
+        for k, v in tick().items(): print(f"{k:<20} {v}")
+        return 0
+    if cmd == "sync":
+        from .remote import sync
+        print(sync(force="--force" in argv)); return 0
     if cmd == "backfill":
         from .collector.backfill import majors
         majors(start_month=argv[1] if len(argv) > 1 else "2023-01")
@@ -56,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "export-seed":
         from .seed import export; export(); return 0
     if cmd == "load-seed":
-        from .seed import load; load(); return 0
+        from .seed import load; load(replace="--replace" in argv); return 0
     if cmd == "health":
         from .dashboard.views.health import PROBES, _probe
         for row in PROBES:

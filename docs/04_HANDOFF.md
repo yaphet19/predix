@@ -13,6 +13,19 @@
 - Dashboard: 8 pages. Tests: 26, incl. leakage test (`tests/test_leakage.py`) and label/simulator tests.
 - Seed: `data/seed/*.parquet` (`predix load-seed`) so a fresh clone has history.
 
+## Running without a machine (added 2026-09-17)
+
+- `predix tick` (`collector/tick.py`) is a stateless pass with per-job minimum intervals kept in `job_runs`; GitHub Actions
+  runs it every 15 min (`.github/workflows/collect.yml`) and keeps the whole DB as Parquet on the orphan `data` branch
+  (`seed.export/load(replace=True)`, all tables incl. paper trading). Schedules only run on the default branch → merge first;
+  a private repo runs out of free minutes → make it public. Secrets: HELIUS_API_KEY, COINGECKO_DEMO_KEY.
+- The dashboard (`remote.sync`) pulls `manifest.json` + Parquet from the `data` branch every 5 min when the remote export is
+  newer than local data (env `PREDIX_DATA_URL`, `GITHUB_TOKEN` for a private repo, `PREDIX_REMOTE_DATA=0` to disable).
+- Helius holder snapshots (`connectors/helius.py`, job `holders`): 4 RPC credits/token, 60 youngest non-FAIL Solana tokens
+  per run, wallets separated from program-owned accounts (pool vaults, lockers). Rules baseline now prefers this wallet-only
+  top-10 and blocks on a single wallet ≥30% or top-10 rising ≥10 pts/h. Known gap: GoPlus/RugCheck top-10 used by the safety
+  gate still counts pool vaults (bonding-curve tokens show "top 10 hold 100%"); only 2/1514 FAILs relied on that alone.
+
 ## Operational notes (learned overnight 2026-09-17)
 
 - In the Claude Code cloud container, processes started with `nohup`/`setsid` die when the assistant's turn ends; the
@@ -28,8 +41,8 @@
 2. **Memecoin model (Phase 5–6 for memecoins).** Features from `token_snapshots` (liquidity, buy/sell ratio, holder data via
    Helius `getTokenLargestAccounts` snapshots — connector still to write), labels via `predix.labels.triple_barrier` on 5-min
    snapshots (24h, +50/−30), walk-forward by discovery week, calibration, then compare with the rules baseline's paper record.
-3. **Helius holder snapshots** (`HELIUS_API_KEY` present): top-10 concentration and holder-count deltas every 15 min for
-   tokens < 72h. Highest-value missing feature.
+3. ~~Helius holder snapshots~~ done (see above). Next: holder-count deltas (DAS `getTokenAccounts` is too credit-hungry;
+   RugCheck's holder count at re-check time is the cheap proxy) and excluding pool vaults in the safety gate's top-10.
 4. **Alchemy free tier for Base** (Etherscan free no longer covers Base): holder counts and deployer history.
 5. **Social risk modifier**: Telegram public channels (Telethon, keys present; first login must be interactive on the user's
    machine), Reddit once the account can create an app. Store aggregates only (see `01_DATA_SOURCES.md`).

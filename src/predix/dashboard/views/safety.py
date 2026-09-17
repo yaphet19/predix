@@ -66,7 +66,7 @@ def _show(chain: str, address: str, facts: dict, v) -> None:
 def render() -> None:
     page_setup("Token Safety Check", "Runs GoPlus, RugCheck (Solana) and Honeypot.is (Base/Ethereum) and applies the project's hard rules. Free, no keys. This is the gate every signal must pass first.")
 
-    tab_one, tab_screen, tab_hist = st.tabs(["Check one token", "Screen the trending feed", "Recent checks"])
+    tab_one, tab_screen, tab_hist, tab_hold = st.tabs(["Check one token", "Screen the trending feed", "Recent checks", "Holder tracking (Solana)"])
 
     with tab_one:
         c1, c2, c3 = st.columns([1, 3, 1])
@@ -120,3 +120,19 @@ def render() -> None:
             st.info("No checks stored yet. Every check you run on this page is saved here, and the collector will add automatic re-checks (hourly for 72h after discovery).")
         else:
             st.dataframe(h, hide_index=True, width="stretch", height=500)
+
+    with tab_hold:
+        st.markdown("Every 15 minutes the collector records who holds each young Solana token (Helius RPC). Pool vaults and other "
+                    "program-owned accounts are separated from real wallets, so *top-10 wallets* is not inflated by the liquidity pool itself. "
+                    "A rising top-10 share or a single wallet above 30% blocks the rules baseline.")
+        h = table("""WITH x AS (SELECT * FROM holder_snapshots QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1),
+                          p AS (SELECT chain, address, top10_wallet_pct AS top10_1h_ago FROM holder_snapshots WHERE collected_at < now() - INTERVAL 55 MINUTE
+                                QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY collected_at DESC) = 1)
+                     SELECT x.collected_at, COALESCE(t.symbol, x.address) AS symbol, x.top1_wallet_pct AS largest_wallet_pct, x.top10_wallet_pct,
+                            x.top10_wallet_pct - p.top10_1h_ago AS top10_chg_1h_pts, x.pool_pct, x.n_wallets_gt_1pct, x.address
+                     FROM x LEFT JOIN p USING (chain, address) LEFT JOIN tokens t USING (chain, address) ORDER BY x.collected_at DESC LIMIT 300""")
+        if h.empty:
+            st.info("No holder snapshots yet. They start as soon as the collector runs with a HELIUS_API_KEY.")
+        else:
+            st.dataframe(h, hide_index=True, width="stretch", height=500,
+                         column_config={c: st.column_config.NumberColumn(format="%.1f") for c in ["largest_wallet_pct", "top10_wallet_pct", "top10_chg_1h_pts", "pool_pct"]})

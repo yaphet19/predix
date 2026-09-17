@@ -30,7 +30,7 @@ means geo-block or requires auth, not that the source is dead. Verify from the u
 
 | Source | Value | Cost | Worth it? |
 |---|---|---|---|
-| **Helius** (Solana RPC + DAS + webhooks) | Holder snapshots, deployer wallet history, smart-money tracking | Free tier 1M credits/mo | **Yes, get the free key.** Core for Solana on-chain features. |
+| **Helius** (Solana RPC + DAS + webhooks) | Holder snapshots (in use: 4 credits/token, ~0.7M/month at 60 tokens per 15 min), deployer wallet history, smart-money tracking | Free tier 1M credits/mo | **In use.** Core for Solana on-chain features. |
 | **Etherscan** (covers Base) | As above | Free | **Yes.** |
 | **CoinGecko Demo key** | Higher limits, historical market data | Free | Yes. |
 | **Telegram API id/hash** (Telethon, public channels only) | Channel mention velocity | Free | Yes, but read-only on public channels; no fake accounts. |
@@ -62,3 +62,11 @@ On-chain and liquidity facts (who holds the token, whether liquidity is locked, 
 deployer can mint more) are *hard* signals and are cheap. Social mentions are *soft*, easy to
 fake, and expensive to collect. So the pipeline is built on-chain-first, and social velocity is
 treated as a risk modifier (coordinated bursts from new/low-follower accounts → negative).
+
+## Hosting (free)
+
+| Piece | Where | Cost | Limit that matters |
+|---|---|---|---|
+| Collector + paper trading | GitHub Actions, `*/15` schedule, public repo | $0 | Unlimited minutes for public repos (2,000/mo private); schedules pause after 60 days without a commit |
+| State | Orphan `data` branch, force-pushed each run (~30 MB) | $0 | Repo size stays flat |
+| Dashboard | Streamlit Community Cloud | $0 | 1 GB RAM; sleeps after inactivity, wakes on visit |

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from ..connectors import dex, markets
+from ..connectors import dex, helius, markets
 from ..core import db
 from ..core.config import settings
 from ..safety.checks import fetch_facts, verdict
@@ -180,3 +180,26 @@ def source_down_alerts() -> None:
                     WHERE checked_at > now() - INTERVAL 60 MINUTE GROUP BY source HAVING n >= 5 AND rate < 0.5""")
     for _, r in h.iterrows():
         _alert("error", f"Data source degraded: {r['source']}", f"Only {r['rate']:.0%} of {int(r['n'])} calls succeeded in the last hour.")
+
+
+def holders(limit: int | None = None, max_age_h: int | None = None) -> int:
+    """Helius holder-concentration snapshots for the youngest Solana tokens that have not failed safety.
+    Budgeted (4 credits per token) so the free tier lasts a month; see config `holders`."""
+    from ..core.config import key
+    if not key("HELIUS_API_KEY"):
+        return 0
+    cfg = settings().get("holders", {})
+    limit = limit or int(cfg.get("max_tokens_per_run", 60)); max_age_h = max_age_h or int(cfg.get("max_age_h", 24))
+    toks = db.query("""SELECT t.address FROM tokens t
+                       LEFT JOIN (SELECT chain, address, ARG_MAX(verdict, checked_at) AS v FROM safety_checks GROUP BY chain, address) s USING (chain, address)
+                       WHERE t.chain='solana' AND t.first_seen_at > ? AND COALESCE(s.v, 'WARN') <> 'FAIL'
+                       ORDER BY t.first_seen_at DESC LIMIT ?""", [_now() - timedelta(hours=max_age_h), limit])
+    rows = []
+    for a in toks["address"]:
+        try:
+            rows.append(helius.holder_snapshot(a))
+        except Exception as e:
+            log.warning("holders %s failed: %s", a[:8], e)
+            if "HELIUS_API_KEY" in str(e) or "HTTP 401" in str(e) or "HTTP 429" in str(e):
+                break
+    return db.insert_df("holder_snapshots", pd.DataFrame(rows))
