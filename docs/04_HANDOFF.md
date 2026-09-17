@@ -13,6 +13,15 @@
 - Dashboard: 8 pages. Tests: 26, incl. leakage test (`tests/test_leakage.py`) and label/simulator tests.
 - Seed: `data/seed/*.parquet` (`predix load-seed`) so a fresh clone has history.
 
+## Operational notes (learned overnight 2026-09-17)
+
+- In the Claude Code cloud container, processes started with `nohup`/`setsid` die when the assistant's turn ends; the
+  harness-tracked background mode (Bash `run_in_background`) survived 3h+ between check-ins. On the user's machine, plain
+  `predix run` in a terminal (or a systemd/launchd service) is the intended way.
+- First 3h of paper trading the rules baseline: 5 of 13 exits were liquidity pulls (−95% to −99%). Consequences applied:
+  rules candidates now require a verified LP lock/burn ≥ 50% (or a V3-style pool where locks do not apply), liquidity
+  ≤ $3M (a $14M pool is not a new launch), and a 24h cooldown before re-entering a token the book just exited.
+
 ## Next tasks, in order
 
 1. **Let the collector run 3–4 weeks.** Then `predix research` and read `02_exploratory_memecoins.md` with real horizons.

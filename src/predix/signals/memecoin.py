@@ -63,11 +63,17 @@ def generate() -> pd.DataFrame:
              last_safe AS (SELECT * FROM safety_checks QUALIFY row_number() OVER (PARTITION BY chain, address ORDER BY checked_at DESC) = 1)
         SELECT t.chain, t.address, COALESCE(t.symbol, c.symbol) AS symbol, t.name, t.first_seen_at, t.pair_created_at, s.*, p.liq_prev, p.price_prev, c.verdict, c.score, c.facts, c.reasons AS safety_reasons
         FROM tokens t JOIN last_snap s USING (chain, address) LEFT JOIN prev_snap p USING (chain, address) LEFT JOIN last_safe c USING (chain, address)
-        WHERE t.first_seen_at > now() - INTERVAL 72 HOUR""")
+        WHERE t.first_seen_at > now() - INTERVAL 72 HOUR
+          AND s.collected_at > now() - INTERVAL 2 HOUR
+          AND NOT (COALESCE(c.verdict, '') = 'FAIL' AND s.liquidity_usd < 1000)   -- dead + failed: nothing left to say""")
     if rows.empty:
         return pd.DataFrame()
     death = _death_rate()
     now = datetime.now(timezone.utc)
+    # cooldown: never re-enter a token the paper book traded in the last 24h (rug exits were being re-bought minutes later)
+    rt = db.query("""SELECT DISTINCT p.chain, p.address FROM paper_trades t JOIN paper_positions p ON p.signal_id = t.signal_id
+                     WHERE t.module='memecoin' AND t.exit_time > now() - INTERVAL 24 HOUR""")
+    recently_traded = set(zip(rt["chain"], rt["address"])) if not rt.empty else set()
     out = []
     for _, r in rows.iterrows():
         facts = json.loads(r["facts"]) if isinstance(r["facts"], str) else {}
@@ -85,8 +91,13 @@ def generate() -> pd.DataFrame:
             top10 = facts.get("top10_pct")
             buys, sells = int(r["buys_1h"] or 0), int(r["sells_1h"] or 0)
             liq_chg = (liq / float(r["liq_prev"]) - 1) * 100 if pd.notna(r.get("liq_prev")) and r["liq_prev"] else None
-            rule_ok = (liq >= 25_000 and age_h is not None and age_h < 48 and buys > sells and (top10 is None or top10 < 40)
-                       and (liq_chg is None or liq_chg > -20) and not r["boosted"] and r["verdict"] == "PASS")
+            lp_secured = max(facts.get("lp_locked_pct") or 0, facts.get("lp_burned_pct") or 0)
+            lp_ok = lp_secured >= 50 or facts.get("lp_lock_applicable") is False      # V3-style pools have no lockable LP
+            rule_ok = (25_000 <= liq <= 3_000_000 and age_h is not None and age_h < 48 and buys > sells and (top10 is None or top10 < 40)
+                       and (liq_chg is None or liq_chg > -20) and not r["boosted"] and r["verdict"] == "PASS" and lp_ok
+                       and (r["chain"], r["address"]) not in recently_traded)
+            if not lp_ok and r["verdict"] == "PASS":
+                reasons.append("liquidity lock not verified (blocks rules baseline)")
             reasons = [f"safety {r['verdict']} ({int(r['score'])}/100)", f"liquidity ${liq:,.0f}", f"1h buys/sells {buys}/{sells}",
                        f"24h volume ${float(r['vol_24h'] or 0):,.0f}", f"1h change {float(r['chg_1h'] or 0):+.0f}%"]
             if top10 is not None:
@@ -110,7 +121,11 @@ def generate() -> pd.DataFrame:
 
 def publish() -> pd.DataFrame:
     sig = generate()
-    con = db.connect(); con.execute("UPDATE signals SET expires_at = now() WHERE module='memecoin' AND expires_at > now()"); con.close()
+    con = db.connect()
+    con.execute("UPDATE signals SET expires_at = now() WHERE module='memecoin' AND expires_at > now()")
+    # keep the table small: expired routine memecoin rows go after 24h; rules-baseline rows are kept (they back the paper record)
+    con.execute("DELETE FROM signals WHERE module='memecoin' AND expires_at < now() - INTERVAL 24 HOUR AND reasons NOT LIKE 'RULES-BASELINE%'")
+    con.close()
     if not sig.empty:
         db.insert_df("signals", sig)
     return sig
