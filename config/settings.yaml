@@ -1,0 +1,51 @@
+# Defaults chosen in docs/02_RESEARCH_DESIGN.md and docs/03_RISK_RULES.md
+chains: [solana, base, ethereum]
+majors_universe: {top_n: 50, snapshot: monthly, always_include: [BTC, ETH, SOL]}
+
+labels:
+  memecoin: {horizon_h: 24, up_pct: 50, down_pct: 30, variants_h: [6, 72]}
+  majors:   {horizon_d: 7,  up_pct: 8,  down_pct: 5,  variants_d: [3, 14]}
+
+costs:
+  dex_fee_pct: 0.25
+  cex_taker_fee_pct: 0.10
+  mev_latency_penalty_pct: 1.0
+  max_round_trip_cost_pct: 8.0
+
+safety_fail_if:
+  honeypot: true
+  sell_tax_pct_gt: 10
+  mint_or_freeze_authority: true
+  top10_holders_pct_gt: 60
+  single_wallet_pct_gt_with_unlocked_lp: 50
+
+risk:
+  memecoin: {per_position_pct: 1.0, low_conf_pct: 0.5, bucket_cap_pct: 5, max_pct_of_pool_liquidity: 2}
+  majors_core: {per_position_pct: 10, bucket_cap_pct: 60}
+  majors_other: {per_position_pct: 5, bucket_cap_pct: 25}
+  min_cash_pct: 15
+  confidence_buy_min: {memecoin: 0.60, majors: 0.58}
+  confidence_avoid_below: 0.40
+
+exits:
+  memecoin: {stop_pct: 30, time_stop_h: 24, tp1_pct: 50, tp1_sell_frac: 0.5, trail_pct: 25,
+             liquidity_drop_1h_pct: 40, top_holder_sell_supply_pct: 20}
+  majors:   {stop_pct: 5, atr_mult: 1.5, stop_cap_pct: 8, time_stop_d: 14, tp_pct: 8}
+
+schedules_min:
+  discovery: 2
+  token_stats_young: 5
+  token_stats_old: 60
+  majors_ohlcv: 60
+  derivatives: 15
+  holders: 15
+  daily: 1440
+
+paper_trading: {min_weeks: 4, min_memecoin_trades: 30, min_majors_trades: 15}
+
+# Helius holder snapshots: 4 RPC credits per token; 60 tokens x 96 runs/day ~ 0.7M credits/month (free tier is ~1M)
+holders: {max_tokens_per_run: 60, max_age_h: 24}
+
+# Where a dashboard without its own collector fetches the latest data (written by .github/workflows/collect.yml).
+# Set PREDIX_DATA_URL to override, PREDIX_REMOTE_DATA=0 to disable. Private repo: also set GITHUB_TOKEN (read-only).
+remote_data: {url: "https://raw.githubusercontent.com/yaphet19/predix/data/data/seed", refresh_min: 5}

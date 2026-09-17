@@ -1,0 +1,8 @@
+.env
+data/*
+!data/seed/
+!data/seed/*.parquet
+!data/seed/manifest.json
+__pycache__/
+*.duckdb
+.venv/
