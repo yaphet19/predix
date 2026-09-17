@@ -1,6 +1,6 @@
 # Exploratory research: majors (7-day horizon)
 
-_Generated 2026-09-17 04:49 UTC. Symbols: AAVE, ADA, ATOM, AVAX, BNB, BTC, DOGE, DOT, ETH, LINK, LTC, SOL, SUI, UNI, XRP. Daily bars 2023-01-01 to 2026-09-15, 20,188 symbol-days._
+_Generated 2026-09-17 07:51 UTC. Symbols: AAVE, ADA, ATOM, AVAX, BNB, BTC, DOGE, DOT, ETH, LINK, LTC, SOL, SUI, UNI, XRP. Daily bars 2023-01-01 to 2026-09-15, 20,188 symbol-days._
 
 **Label**: from the next day's open, did price rise +8% before falling -5% within 7 days? Costs 0.1% per side are deducted. A 'hit rate' is the share of days where +8% came first; 'stop rate' where -5% came first; the rest expired flat.
 
