@@ -52,7 +52,7 @@ def _grp(df: pd.DataFrame, col: str, h: int, q: int = 4) -> pd.DataFrame:
     g = d.groupby("bucket", observed=True)
     return pd.DataFrame({"n": g.size(), f"median ret {h}h": g[f"ret_{h}h"].median(), f"share +50% within {h}h": g[f"max_{h}h"].apply(lambda s: (s >= 0.5).mean()),
                          f"share -50% within {h}h": g[f"min_{h}h"].apply(lambda s: (s <= -0.5).mean()), f"dead by {h}h": g[f"dead_{h}h"].apply(lambda s: s.astype(float).mean()),
-                         f"avg {col}": g[col].mean() if d[col].dtype != object else g.size() * 0})
+                         f"avg {col}": g[col].mean() if pd.api.types.is_numeric_dtype(d[col]) else g.size() * 0})
 
 
 def fmt(t: pd.DataFrame) -> str:
