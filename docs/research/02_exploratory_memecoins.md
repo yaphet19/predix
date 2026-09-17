@@ -1,6 +1,6 @@
 # Exploratory research: newly discovered memecoins
 
-_Generated 2026-09-17 13:00 UTC from 3560 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
+_Generated 2026-09-17 14:03 UTC from 3788 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
 
 Outcomes are measured from the first snapshot the system took of each token. This dataset grows every day the collector runs; numbers below are early and will move. Nothing here is a trading rule yet.
 
@@ -8,59 +8,59 @@ Outcomes are measured from the first snapshot the system took of each token. Thi
 
 | horizon   |    n | median return   | mean return   | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
 |:----------|-----:|:----------------|:--------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
-| 1h        | 3272 | 0.0%            | 5.7%          | 18.7%      | 13.4%                      | 7.9%                        | 17.6%                      | 80.3%  |
-| 6h        | 1705 | 0.0%            | 9606.0%       | 21.5%      | 15.3%                      | 8.9%                        | 20.8%                      | 77.6%  |
+| 1h        | 3577 | 0.0%            | 17.3%         | 18.6%      | 13.5%                      | 7.8%                        | 17.9%                      | 80.6%  |
+| 6h        | 2052 | 0.0%            | 7982.2%       | 21.0%      | 15.4%                      | 9.1%                        | 20.4%                      | 79.7%  |
 
 By chain (longest horizon available):
 
 | chain    |    n | median ret 6h   | share +50%   | share -50%   | dead   |
 |:---------|-----:|:----------------|:-------------|:-------------|:-------|
-| base     |  361 | 0.0%            | 33.0%        | 26.3%        | 37.7%  |
-| ethereum |   90 | 0.0%            | 14.4%        | 24.4%        | 57.8%  |
-| solana   | 1254 | 0.0%            | 10.3%        | 18.9%        | 90.5%  |
+| base     |  411 | 0.0%            | 35.0%        | 27.5%        | 38.7%  |
+| ethereum |   95 | 0.0%            | 16.8%        | 28.4%        | 60.0%  |
+| solana   | 1546 | 0.0%            | 10.0%        | 18.0%        | 91.8%  |
 
 ## 2. Did the safety verdict at discovery predict the outcome (6h)?
 
 | bucket    |    n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg verdict |
 |:----------|-----:|:----------------|:-----------------------|:-----------------------|:-------------|--------------:|
-| FAIL      | 1130 | 0.0%            | 6.8%                   | 18.7%                  | 90.3%        |             0 |
-| PASS      |   45 | 5.1%            | 42.2%                  | 28.9%                  | 35.6%        |             0 |
-| WARN      |  525 | 0.0%            | 31.4%                  | 24.8%                  | 54.7%        |             0 |
+| FAIL      | 1397 | 0.0%            | 6.8%                   | 18.3%                  | 91.8%        |             0 |
+| PASS      |   55 | 6.7%            | 45.5%                  | 23.6%                  | 34.5%        |             0 |
+| WARN      |  595 | 0.0%            | 32.8%                  | 25.2%                  | 56.0%        |             0 |
 | unchecked |    5 | 0.0%            | 0.0%                   | 0.0%                   | 0.0%         |             0 |
 
 ## 3. Paid promotion (DexScreener boost) at discovery (6h)
 
 | bucket   |    n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg boosted0 |
 |:---------|-----:|:----------------|:-----------------------|:-----------------------|:-------------|---------------:|
-| False    | 1671 | 0.0%            | 15.2%                  | 20.8%                  | 78.7%        |              0 |
+| False    | 2018 | 0.0%            | 15.3%                  | 20.4%                  | 80.6%        |              0 |
 | True     |   34 | -1.7%           | 20.6%                  | 20.6%                  | 23.5%        |              1 |
 
 ## 4. Liquidity at discovery, quartiles (6h)
 
 | bucket   |   n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg liq0 |
 |:---------|----:|:----------------|:-----------------------|:-----------------------|:-------------|-----------:|
-| Q1       | 427 | 0.0%            | 3.5%                   | 13.8%                  | 98.8%        |       0    |
-| Q2       | 426 | 0.0%            | 5.4%                   | 11.3%                  | 98.6%        |       0    |
-| Q3       | 426 | 0.0%            | 16.7%                  | 30.3%                  | 70.4%        |    2287.18 |
-| Q4       | 426 | 1.0%            | 35.7%                  | 27.7%                  | 42.5%        |  634344    |
+| Q1       | 513 | 0.0%            | 3.5%                   | 13.8%                  | 98.8%        |       0    |
+| Q2       | 513 | 0.0%            | 5.8%                   | 11.9%                  | 98.4%        |       0    |
+| Q3       | 513 | 0.0%            | 13.8%                  | 27.7%                  | 79.3%        |    1357.34 |
+| Q4       | 513 | 1.4%            | 38.2%                  | 28.1%                  | 42.1%        |  533138    |
 
 ## 5. Buy/sell pressure in the hour before discovery (6h)
 
 | bucket   |   n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg bs_ratio0 |
 |:---------|----:|:----------------|:-----------------------|:-----------------------|:-------------|----------------:|
-| Q1       | 427 | 0.0%            | 2.3%                   | 7.0%                   | 79.4%        |           0.783 |
-| Q2       | 426 | -1.9%           | 15.0%                  | 27.7%                  | 83.3%        |           1.178 |
-| Q3       | 426 | 0.0%            | 13.6%                  | 15.0%                  | 79.8%        |           1.821 |
-| Q4       | 426 | 0.0%            | 30.3%                  | 33.3%                  | 67.8%        |           6.07  |
+| Q1       | 513 | 0.0%            | 3.3%                   | 6.8%                   | 82.1%        |           0.783 |
+| Q2       | 513 | -1.8%           | 14.6%                  | 28.5%                  | 84.8%        |           1.193 |
+| Q3       | 513 | 0.0%            | 14.2%                  | 13.3%                  | 80.3%        |           1.849 |
+| Q4       | 513 | -0.1%           | 29.2%                  | 32.9%                  | 71.5%        |           6.035 |
 
 ## 6. Token age at discovery, quartiles in hours (6h)
 
 | bucket   |   n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg age_h0 |
 |:---------|----:|:----------------|:-----------------------|:-----------------------|:-------------|-------------:|
-| Q1       | 424 | 0.0%            | 19.6%                  | 20.5%                  | 85.8%        |        0.024 |
-| Q2       | 423 | 0.0%            | 18.2%                  | 20.1%                  | 85.3%        |        0.054 |
-| Q3       | 423 | 0.0%            | 13.5%                  | 27.9%                  | 81.1%        |        0.119 |
-| Q4       | 423 | 0.0%            | 10.2%                  | 15.1%                  | 60.0%        |     1709     |
+| Q1       | 510 | 0.0%            | 16.9%                  | 20.4%                  | 88.8%        |        0.023 |
+| Q2       | 510 | 0.0%            | 18.4%                  | 18.4%                  | 86.3%        |        0.045 |
+| Q3       | 510 | 0.0%            | 16.3%                  | 27.1%                  | 81.2%        |        0.102 |
+| Q4       | 510 | 0.0%            | 10.0%                  | 16.1%                  | 64.1%        |     1418.3   |
 
 ## 7. Liquidity / fully-diluted value at discovery (6h)
 
@@ -68,10 +68,10 @@ Low = tiny real money behind a big headline market cap.
 
 | bucket   |   n | median ret 6h   | share +50% within 6h   | share -50% within 6h   | dead by 6h   |   avg liq_to_fdv |
 |:---------|----:|:----------------|:-----------------------|:-----------------------|:-------------|-----------------:|
-| Q1       | 411 | 0.0%            | 3.9%                   | 14.4%                  | 98.8%        |            0     |
-| Q2       | 411 | 0.0%            | 5.8%                   | 12.7%                  | 98.3%        |            0     |
-| Q3       | 411 | 0.0%            | 19.2%                  | 23.1%                  | 58.4%        |            0.086 |
-| Q4       | 411 | 0.0%            | 34.5%                  | 36.0%                  | 51.8%        |         1233.55  |
+| Q1       | 497 | 0.0%            | 4.2%                   | 14.7%                  | 98.8%        |            0     |
+| Q2       | 497 | 0.0%            | 5.8%                   | 11.9%                  | 98.4%        |            0     |
+| Q3       | 496 | 0.0%            | 16.9%                  | 18.3%                  | 65.1%        |            0.057 |
+| Q4       | 497 | 0.0%            | 36.4%                  | 39.2%                  | 53.9%        |         1020.28  |
 
 ## 8. Reading
 
