@@ -43,16 +43,18 @@ if [ "$age" -lt "$SITE_EVERY_SEC" ]; then
   exit 0
 fi
 
-# Layout is chosen so one branch works with every host without editing anything:
-#   docs/index.html   Cloudflare Pages (output directory "docs"), GitHub Pages (folder /docs)
-#   wrangler.jsonc    Cloudflare Workers, whose newer "Builds" flow runs `npx wrangler deploy`
-# The page sits in a subdirectory rather than at the root because an assets directory of "." makes wrangler upload
-# its own config and cache as public files; pointing it at a folder uploads exactly the page (verified with
-# `wrangler deploy --dry-run`: 9 files from the root, 1 from a folder).
+# The branch carries the page in BOTH places on purpose, because hosts disagree about where to look and a wrong
+# guess fails with "no static files found" rather than anything diagnosable:
+#   index.html        a host pointed at the branch root
+#   docs/index.html   a host pointed at a folder (Cloudflare "output directory", GitHub Pages "/docs")
+#   wrangler.jsonc    Cloudflare Workers Builds, which runs `npx wrangler deploy`
+# wrangler is aimed at docs/ rather than the root because an assets directory of "." makes it upload its own config
+# and cache as public files (`wrangler deploy --dry-run`: 9 files from the root, 1 from a folder).
+# compatibility_date is deliberately well in the past: a date newer than the builder's wrangler is rejected.
 read -r -d '' WRANGLER <<'JSON' || true
 {
   "name": "predix",
-  "compatibility_date": "2026-09-18",
+  "compatibility_date": "2024-09-23",
   "assets": { "directory": "./docs" }
 }
 JSON
@@ -61,7 +63,8 @@ page=$(git hash-object -w data/site/index.html)
 nojekyll=$(printf '' | git hash-object -w --stdin)
 config=$(printf '%s\n' "$WRANGLER" | git hash-object -w --stdin)
 docs=$(printf '100644 blob %s\t.nojekyll\n100644 blob %s\tindex.html\n' "$nojekyll" "$page" | git mktree)
-tree=$(printf '040000 tree %s\tdocs\n100644 blob %s\twrangler.jsonc\n' "$docs" "$config" | git mktree)
+tree=$(printf '100644 blob %s\t.nojekyll\n040000 tree %s\tdocs\n100644 blob %s\tindex.html\n100644 blob %s\twrangler.jsonc\n' \
+        "$nojekyll" "$docs" "$page" "$config" | git mktree)
 commit=$(git commit-tree "$tree" -m "site $(date -u +%FT%TZ)")
 git push -qf origin "$commit:refs/heads/site"
 echo "published site at $(date -u +%FT%TZ)"
