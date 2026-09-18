@@ -30,6 +30,41 @@ def _b(x) -> bool | None:
 
 # ---------------------------------------------------------------- fetch & normalize
 
+
+def _rugcheck_lp_locked_pct(rc: dict) -> float | None:
+    """Share of this token's liquidity that is locked or burned, 0-100, weighted by how deep each market is.
+
+    RugCheck nests the number as markets[].lp.lpLockedPct (not markets[].lpLockedPct — reading the outer level
+    silently returns None for every token, which is what made this look unverifiable). A token routinely has several
+    markets: the original bonding curve fully locked and a thin unlocked pool alongside it. Taking the best market
+    would call that 100% locked, so weight each market by its base-side USD and report the blended figure; the money
+    that can actually be pulled is what matters.
+    """
+    markets = rc.get("markets") or []
+    num = den = 0.0
+    fallback = []
+    for m in markets:
+        lp = m.get("lp") if isinstance(m.get("lp"), dict) else {}
+        pct = lp.get("lpLockedPct")
+        if pct is None:
+            pct = m.get("lpLockedPct")
+        if pct is None:
+            continue
+        pct = min(max(_f(pct, 0), 0.0), 100.0)
+        weight = _f(lp.get("baseUSD"), 0) or 0.0
+        if weight > 0:
+            num += pct * weight
+            den += weight
+        else:
+            fallback.append(pct)
+    if den > 0:
+        return num / den
+    if fallback:
+        return max(fallback)            # no USD figures to weight by: fall back to the best market we could read
+    top = rc.get("lpLockedPct")
+    return _f(top, 0) if top is not None else None
+
+
 def facts_solana(mint: str) -> dict:
     facts: dict = {"chain": "solana", "address": mint, "sources": []}
     try:
@@ -64,10 +99,7 @@ def facts_solana(mint: str) -> dict:
         facts["freeze_authority_present"] = tok.get("freezeAuthority") is not None
         facts["rugcheck_score_norm"] = _f(rc.get("score_normalised"))
         facts["rugcheck_risks"] = [(x.get("name"), x.get("level")) for x in (rc.get("risks") or [])]
-        lp = [_f(m.get("lpLockedPct"), 0) for m in (rc.get("markets") or []) if m.get("lpLockedPct") is not None]
-        if rc.get("lpLockedPct") is not None:
-            lp.append(_f(rc.get("lpLockedPct"), 0))
-        facts["lp_locked_pct"] = max(lp) if lp else None
+        facts["lp_locked_pct"] = _rugcheck_lp_locked_pct(rc)
         th = rc.get("topHolders") or []
         if th and facts.get("top10_pct") is None:
             pcts = sorted((_f(h.get("pct"), 0) for h in th), reverse=True)

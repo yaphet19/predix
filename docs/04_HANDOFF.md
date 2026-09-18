@@ -26,6 +26,21 @@
   top-10 and blocks on a single wallet ≥30% or top-10 rising ≥10 pts/h. Known gap: GoPlus/RugCheck top-10 used by the safety
   gate still counts pool vaults (bonding-curve tokens show "top 10 hold 100%"); only 2/1514 FAILs relied on that alone.
 
+## LP-lock extraction bug (found and fixed 2026-09-18)
+
+The rules baseline published 70-77 candidates an hour on 17 Sep, then stopped entirely for ~9 hours. Stage-by-stage
+counting showed all 11 otherwise-qualifying tokens dying at the LP-lock gate. Cause: RugCheck nests the number at
+`markets[].lp.lpLockedPct`, and `facts_solana` read `markets[].lpLockedPct` — the outer level, which is always None.
+So every token looked unverifiable and the gate added on 17 Sep (lock/burn >= 50%) rejected all of them. Only 229 of
+6,301 stored checks ever carried a lock figure.
+
+Fixed in `_rugcheck_lp_locked_pct`, which also now weights each market by its base-side USD instead of taking the
+best one: a token typically has a fully locked bonding curve beside a thin unlocked pool, and `max()` would call that
+100% locked. Verified live: 6 of 6 sampled tokens read 100% locked where previously 0 of 6 read anything.
+
+Lesson for the next gate: a rule that treats "could not verify" as "fails" silently shuts the pipeline down. Count
+survivors per stage after adding any rule.
+
 ## GitHub Actions cadence (measured 2026-09-17/18, important)
 
 GitHub throttles `schedule` triggers on quiet repositories. With `*/15` cron we measured **6 firings in 17 hours**

@@ -49,3 +49,29 @@ def test_no_sources_is_fail_not_pass():
 def test_unknown_lp_status_is_flagged_not_ignored():
     v = verdict({**CLEAN, "lp_locked_pct": None}, CFG)
     assert any("lock" in u.lower() for u in v.unknown)
+
+
+# --- RugCheck LP lock extraction -------------------------------------------------------------------
+
+def _mkt(kind: str, pct, base_usd):
+    return {"marketType": kind, "lp": {"lpLockedPct": pct, "baseUSD": base_usd}}
+
+
+def test_lp_locked_reads_the_nested_field_and_weights_by_market_depth():
+    from predix.safety.checks import _rugcheck_lp_locked_pct
+    # the real shape: a fully locked bonding curve plus a thin unlocked pool beside it
+    rc = {"markets": [_mkt("pump_fun", 100, 64585.0), _mkt("meteora_damm_v2", 0, 421.7)]}
+    assert round(_rugcheck_lp_locked_pct(rc), 1) == 99.4       # not 100: the thin pool is still unlocked
+    # a token whose liquidity is genuinely split stays well below the 50% gate
+    assert round(_rugcheck_lp_locked_pct({"markets": [_mkt("a", 100, 10.0), _mkt("b", 0, 90.0)]}), 1) == 10.0
+
+
+def test_lp_locked_falls_back_when_the_api_omits_pieces():
+    from predix.safety.checks import _rugcheck_lp_locked_pct
+    assert _rugcheck_lp_locked_pct({"markets": []}) is None
+    assert _rugcheck_lp_locked_pct({"markets": [{"marketType": "x", "lp": {}}]}) is None
+    # no USD weights available -> best readable market
+    assert _rugcheck_lp_locked_pct({"markets": [_mkt("a", 30, 0), _mkt("b", 80, 0)]}) == 80
+    # older payloads put the percentage on the market itself, or only at the top level
+    assert _rugcheck_lp_locked_pct({"markets": [{"lpLockedPct": 55, "lp": {"baseUSD": 100.0}}]}) == 55
+    assert _rugcheck_lp_locked_pct({"lpLockedPct": 42}) == 42
