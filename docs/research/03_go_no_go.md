@@ -1,7 +1,29 @@
 # Go / No-Go: can these signals be trusted with real money?
 
-_Status 2026-09-17: **NO-GO for now, by design.** Paper trading started 2026-09-16 22:42 UTC. The decision needs at least
-4 weeks, 30 closed memecoin paper trades and 15 closed majors paper trades (config/settings.yaml → paper_trading)._
+_Status 2026-09-18: **NO-GO.** Paper trading started 2026-09-16 22:42 UTC. The decision needs at least 4 weeks,
+30 closed memecoin paper trades and 15 closed majors paper trades (config/settings.yaml → paper_trading). The
+trade count is now met; the 4 weeks are not, and the record so far is losing._
+
+## Running log (updated as evidence arrives — written before we know how it ends)
+
+**2026-09-18, 30 closed memecoin trades, net −$258. Equity $9,670 against $10,043 for simply holding Bitcoin.**
+The rules baseline is behind the baseline it exists to beat.
+
+Two things happened today that the final report must not gloss over.
+
+*A nine-hour outage of our own making.* The liquidity-lock gate added on 17 Sep read RugCheck's lock percentage from
+the wrong nesting level, so the value was always empty and the gate rejected every token as "unverifiable". Candidates
+went from ~75 an hour to zero for nine hours before anyone noticed. Trades either side of that gap are not one
+continuous sample, and the report must say so rather than pooling them.
+
+*The gate, once working, did its job.* Before the fix, 6 of 25 exits were liquidity pulls costing $562 — the worst
+category in the book. After it, across the first 5 exits, there were none.
+
+*But the entries look bad.* All 5 post-fix exits were ordinary 30% stops, for −$190. No take-profit, no trailing stop.
+Five trades is far too few to conclude anything, and the honest response is to keep collecting rather than to adjust
+thresholds until the recent sample looks better — tuning entry rules on five trades is how a backtest gets
+manufactured. Revisit at 20+ post-fix trades. If the pattern holds, the finding is that this entry rule selects
+losers, and that belongs in this report as a result, not as a bug to fix.
 
 ## What we already know (does not need to wait)
 

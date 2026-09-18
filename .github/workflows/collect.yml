@@ -1,12 +1,28 @@
-# Runs the collectors + paper trading every 15 minutes on GitHub's servers, so nothing depends on a laptop being on.
-# State (the whole DuckDB as Parquet) lives on the orphan branch `data`, force-pushed each run so the repo never grows.
-# Secrets (Settings -> Secrets and variables -> Actions): HELIUS_API_KEY (holder snapshots), COINGECKO_DEMO_KEY (optional).
-# Note: GitHub only runs schedules from the default branch, and pauses them after 60 days without commits.
+# Runs the collectors + paper trading on GitHub's servers, so nothing depends on a laptop being on.
+#
+# Why this loops instead of running one pass per trigger: GitHub throttles scheduled workflows on quiet
+# repositories (observed: ~5 firings a day instead of 96). Memecoins die within the hour, so a snapshot every few
+# hours is worthless. Each run therefore keeps ticking every 5 minutes for LOOP_MINUTES before it exits, which
+# turns a handful of unreliable triggers into long stretches of correct 5-minute cadence.
+#
+# Minutes: public repositories get unlimited Actions minutes, private ones get 2,000 a month (~66 min/day), which
+# is less than this needs. So the loop shortens itself to a single pass while the repository is private; make the
+# repository public to get continuous collection.
+#
+# State (the whole DuckDB as Parquet + the trained model) lives on the orphan branch `data`, force-pushed so the
+# repository never grows. That branch also carries data/site/index.html, a self-contained status page: point GitHub
+# Pages or Cloudflare Pages at the `data` branch to get an always-on public dashboard with no server.
+# Secrets: HELIUS_API_KEY (holder snapshots), COINGECKO_DEMO_KEY (optional).
 name: collect
 on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      loop_minutes:
+        description: "How long this run keeps collecting (minutes)"
+        required: false
+        default: ""
 concurrency:
   group: collect
   cancel-in-progress: false
@@ -15,38 +31,75 @@ permissions:
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 65
     env:
       HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
       COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
       PREDIX_REMOTE_DATA: "0"
+      TICK_EVERY_SEC: "300"
+      PUSH_EVERY_SEC: "1800"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+
       - name: Install
         run: uv venv && uv pip install -e .
+
+      - name: Decide how long to collect
+        run: |
+          if [ -n "${{ inputs.loop_minutes }}" ]; then
+            MINUTES="${{ inputs.loop_minutes }}"
+          elif [ "${{ github.event.repository.private }}" = "true" ]; then
+            MINUTES=0                      # private repo: one pass only, to stay inside the free minute budget
+          else
+            MINUTES=50
+          fi
+          echo "LOOP_MINUTES=$MINUTES" >> "$GITHUB_ENV"
+          echo "Collecting for $MINUTES minute(s); repository private=${{ github.event.repository.private }}"
+
       - name: Restore state from the data branch (falls back to the committed seed)
         run: |
-          if git fetch --depth 1 origin data 2>/dev/null; then
-            rm -rf data/seed data/models
-            git --work-tree=. checkout origin/data -- data/seed data/models 2>/dev/null || git --work-tree=. checkout origin/data -- data/seed
+          git fetch --depth 1 origin data 2>/dev/null || true
+          if git rev-parse --verify -q origin/data >/dev/null; then
+            # Never delete the committed seed first: if the data branch is unusable we still have history to fall back on.
+            if git --work-tree=. checkout origin/data -- data/seed data/models 2>/dev/null \
+               || git --work-tree=. checkout origin/data -- data/seed 2>/dev/null; then
+              echo "restored from the data branch"
+            else
+              echo "data branch unusable; keeping the committed seed"
+              git checkout -q HEAD -- data/seed
+            fi
             git reset -q
-            echo "restored from data branch"
+          else
+            echo "no data branch yet; starting from the committed seed"
           fi
           uv run predix load-seed --replace
+
       - name: Train the majors model once if missing
         run: test -f data/models/majors_lgbm_v1.joblib || uv run predix train
-      - name: Tick
-        run: uv run predix tick
-      - name: Export and push state
+
+      - name: Configure git
         run: |
-          uv run predix export-seed
           git config user.name "predix-bot"
           git config user.email "predix-bot@users.noreply.github.com"
-          git checkout --orphan data-next
-          git rm -rfq --cached .
-          git add -f data/seed data/models
-          git commit -qm "state $(date -u +%FT%TZ)"
-          git push -f origin data-next:data
+
+      - name: Collect
+        run: |
+          END=$(( $(date +%s) + LOOP_MINUTES * 60 ))
+          LAST_PUSH=$(date +%s)
+          while true; do
+            uv run predix tick || echo "tick failed; continuing"
+            NOW=$(date +%s)
+            if [ $(( NOW - LAST_PUSH )) -ge "$PUSH_EVERY_SEC" ]; then
+              ./scripts/push_state.sh || echo "push failed; will retry"
+              LAST_PUSH=$(date +%s)
+            fi
+            [ "$(date +%s)" -ge "$END" ] && break
+            sleep "$TICK_EVERY_SEC"
+          done
+
+      - name: Publish final state
+        if: always()
+        run: ./scripts/push_state.sh

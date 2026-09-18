@@ -6,7 +6,7 @@ import time
 
 import streamlit as st
 
-from predix import remote
+from predix import remote, seed
 from predix.core.config import settings
 from predix.dashboard.views import guide, health, model, overview, paper, research, safety, signals
 
@@ -37,9 +37,22 @@ except Exception:
     pass
 
 
+@st.cache_resource(show_spinner=False)
+def _bootstrap() -> dict:
+    """First start on a fresh host (e.g. Streamlit Community Cloud): fill empty tables from the committed seed, so
+    the dashboard has a year of majors history even if the cloud collector's `data` branch is unreachable."""
+    try:
+        return seed.load()
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @st.cache_data(ttl=60 * int(settings().get("remote_data", {}).get("refresh_min", 5)), show_spinner=False)
 def _sync(_bucket: int) -> dict:
     return remote.sync()
+
+
+_bootstrap()
 
 
 sync_state = _sync(int(time.time() // (60 * int(settings().get("remote_data", {}).get("refresh_min", 5)))))

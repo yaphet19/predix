@@ -16,7 +16,7 @@
 ## Running without a machine (added 2026-09-17)
 
 - `predix tick` (`collector/tick.py`) is a stateless pass with per-job minimum intervals kept in `job_runs`; GitHub Actions
-  runs it every 15 min (`.github/workflows/collect.yml`) and keeps the whole DB as Parquet on the orphan `data` branch
+  runs it in a loop (`.github/workflows/collect.yml`) and keeps the whole DB as Parquet on the orphan `data` branch
   (`seed.export/load(replace=True)`, all tables incl. paper trading). Schedules only run on the default branch → merge first;
   a private repo runs out of free minutes → make it public. Secrets: HELIUS_API_KEY, COINGECKO_DEMO_KEY.
 - The dashboard (`remote.sync`) pulls `manifest.json` + Parquet from the `data` branch every 5 min when the remote export is
@@ -25,6 +25,40 @@
   per run, wallets separated from program-owned accounts (pool vaults, lockers). Rules baseline now prefers this wallet-only
   top-10 and blocks on a single wallet ≥30% or top-10 rising ≥10 pts/h. Known gap: GoPlus/RugCheck top-10 used by the safety
   gate still counts pool vaults (bonding-curve tokens show "top 10 hold 100%"); only 2/1514 FAILs relied on that alone.
+
+## LP-lock extraction bug (found and fixed 2026-09-18)
+
+The rules baseline published 70-77 candidates an hour on 17 Sep, then stopped entirely for ~9 hours. Stage-by-stage
+counting showed all 11 otherwise-qualifying tokens dying at the LP-lock gate. Cause: RugCheck nests the number at
+`markets[].lp.lpLockedPct`, and `facts_solana` read `markets[].lpLockedPct` — the outer level, which is always None.
+So every token looked unverifiable and the gate added on 17 Sep (lock/burn >= 50%) rejected all of them. Only 229 of
+6,301 stored checks ever carried a lock figure.
+
+Fixed in `_rugcheck_lp_locked_pct`, which also now weights each market by its base-side USD instead of taking the
+best one: a token typically has a fully locked bonding curve beside a thin unlocked pool, and `max()` would call that
+100% locked. Verified live: 6 of 6 sampled tokens read 100% locked where previously 0 of 6 read anything.
+
+Lesson for the next gate: a rule that treats "could not verify" as "fails" silently shuts the pipeline down. Count
+survivors per stage after adding any rule.
+
+## GitHub Actions cadence (measured 2026-09-17/18, important)
+
+GitHub throttles `schedule` triggers on quiet repositories. With `*/15` cron we measured **6 firings in 17 hours**
+(12:35, 17:15, 20:26, 22:58, 01:06, 05:53 UTC), not 68. A 2-minute pass every 3 hours cannot observe memecoins that
+are 64% dead within the hour, so the cloud dataset was being collected at a useless cadence.
+
+Fix: each run now **loops** — `predix tick` every 5 min for `LOOP_MINUTES`, pushing state every 30 min and at the end
+(`scripts/push_state.sh`, idempotent orphan-branch force-push). `LOOP_MINUTES` is chosen from the repository's own
+visibility: **0 (single pass) while private**, because 2,000 free minutes/month is only ~66 min/day; **50 when
+public**, where minutes are unlimited and `*/15` + a `concurrency` group yields effectively continuous collection.
+So making the repository public is a data-quality requirement, not just a billing one.
+
+## Static status page (added 2026-09-18)
+
+`predix report` (`src/predix/report.py`) writes `data/site/index.html`: one file, no external requests, light/dark,
+inline-SVG equity chart with a hover layer plus the equivalent table (the palette's light-mode contrast relief rule).
+`scripts/push_state.sh` regenerates it every cycle onto the `data` branch, so Cloudflare Pages (any repo) or GitHub
+Pages (public repo) serves an always-on dashboard with no Python server. Streamlit stays the interactive surface.
 
 ## Operational notes (learned overnight 2026-09-17)
 
