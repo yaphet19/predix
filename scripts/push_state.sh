@@ -43,9 +43,25 @@ if [ "$age" -lt "$SITE_EVERY_SEC" ]; then
   exit 0
 fi
 
+# Layout is chosen so one branch works with every host without editing anything:
+#   docs/index.html   Cloudflare Pages (output directory "docs"), GitHub Pages (folder /docs)
+#   wrangler.jsonc    Cloudflare Workers, whose newer "Builds" flow runs `npx wrangler deploy`
+# The page sits in a subdirectory rather than at the root because an assets directory of "." makes wrangler upload
+# its own config and cache as public files; pointing it at a folder uploads exactly the page (verified with
+# `wrangler deploy --dry-run`: 9 files from the root, 1 from a folder).
+read -r -d '' WRANGLER <<'JSON' || true
+{
+  "name": "predix",
+  "compatibility_date": "2026-09-18",
+  "assets": { "directory": "./docs" }
+}
+JSON
+
 page=$(git hash-object -w data/site/index.html)
 nojekyll=$(printf '' | git hash-object -w --stdin)
-tree=$(printf '100644 blob %s\tindex.html\n100644 blob %s\t.nojekyll\n' "$page" "$nojekyll" | git mktree)
+config=$(printf '%s\n' "$WRANGLER" | git hash-object -w --stdin)
+docs=$(printf '100644 blob %s\t.nojekyll\n100644 blob %s\tindex.html\n' "$nojekyll" "$page" | git mktree)
+tree=$(printf '040000 tree %s\tdocs\n100644 blob %s\twrangler.jsonc\n' "$docs" "$config" | git mktree)
 commit=$(git commit-tree "$tree" -m "site $(date -u +%FT%TZ)")
 git push -qf origin "$commit:refs/heads/site"
 echo "published site at $(date -u +%FT%TZ)"
