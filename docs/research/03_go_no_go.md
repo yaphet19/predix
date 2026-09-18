@@ -6,6 +6,31 @@ trade count is now met; the 4 weeks are not, and the record so far is losing._
 
 ## Running log (updated as evidence arrives — written before we know how it ends)
 
+**2026-09-18, 22:30 UTC. "Liquidity locked" does not mean what the number implies, and the first post-fix rug says so.**
+
+After 15 clean exits the liquidity-pull category reappeared: FOMO, entered at $67k liquidity, exited 15 minutes later
+at −$48 when liquidity went $85,878 → $2,022. It had passed safety with a score of **100/100 and
+`lp_locked_pct = 100`.**
+
+The lock reading was not wrong. The token's depth was in a pump.fun bonding curve, and a bonding curve always reports
+100% locked, because nobody *can* withdraw it — the curve holds it until the token graduates. That is not the
+protection the number sounds like. The money still left; it left by graduating rather than by a withdrawal. Checking
+the token afterwards: two pairs, the bonding curve drained to $0 and the graduated pool holding $2,053 of the
+original $85k.
+
+Two things follow, and the second matters more than the first.
+
+1. The gate's 50% lock threshold is **trivially satisfied by every pump.fun token**, which is most of the universe.
+   The 15 clean exits that preceded this were therefore weaker evidence for the gate than they appeared.
+2. The exit rule did its job. −$48 on a 97% liquidity collapse, against the −$95 to −$99 wipeouts of 17 Sep. Whatever
+   the entry gate misses, the liquidity-drop exit is catching.
+
+Recorded rather than fixed, deliberately. `lp_bonding_curve_pct` is now captured alongside `lp_locked_pct` so the two
+cases can be told apart in analysis, but **no threshold was changed**: altering the entry rule mid-sample would make
+the record before and after incomparable, and this is the second time in two days that a rule changed under the
+book. Revisit when the post-fix sample is large enough to judge, and treat "locked" and "locked because it is a
+bonding curve" as different features when the memecoin model is trained.
+
 **2026-09-18, 30 closed memecoin trades, net −$258. Equity $9,670 against $10,043 for simply holding Bitcoin.**
 The rules baseline is behind the baseline it exists to beat.
 
