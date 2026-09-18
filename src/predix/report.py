@@ -241,7 +241,7 @@ def _tiles(last: dict, stats: dict, coll: dict) -> str:
     return f'<div class="tiles">{"".join(t)}</div>{extra}'
 
 
-def build() -> Path:
+def build(standalone: bool = True, out: Path | None = None) -> Path:
     cfg = settings()
     now = datetime.now(timezone.utc)
     wide, last = _equity()
@@ -259,8 +259,8 @@ def build() -> Path:
             sign = "+" if r["sum"] > 0 else "\u2212"
             rows += (f'<tr><td>{_e(str(reason).replace("_", " "))}</td><td class="num">{int(r["count"])}</td>'
                      f'<td class="num {cls}">{sign}${abs(r["sum"]):,.0f}</td></tr>')
-    trades_tbl = (f'<table class="t"><thead><tr><th>How the trade ended</th><th class="num">Trades</th>'
-                  f'<th class="num">Net P&amp;L</th></tr></thead><tbody>{rows}</tbody></table>') if rows else \
+    trades_tbl = (f'<div class="scroll"><table class="t"><thead><tr><th>How the trade ended</th><th class="num">Trades</th>'
+                  f'<th class="num">Net P&amp;L</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else \
         '<p class="muted">No closed trades yet.</p>'
 
     wrows = ""
@@ -269,17 +269,17 @@ def build() -> Path:
         badge = f'<span class="pill {"cand" if cand else r["action"].lower()}">{"CANDIDATE" if cand else _e(r["action"])}</span>'
         wrows += (f'<tr><td><b>{_e(r["symbol"] or "?")}</b><div class="sub">{_e(r["chain"])}</div></td><td>{badge}</td>'
                   f'<td class="why">{_e(r["reasons"])}<div class="zero">{_e(r["zero_risk_line"])}</div></td></tr>')
-    watch_tbl = (f'<table class="t"><thead><tr><th>Token</th><th>Call</th><th>Why, and why it could go to zero</th></tr></thead>'
-                 f'<tbody>{wrows}</tbody></table>') if wrows else '<p class="muted">Nothing on the watchlist right now.</p>'
+    watch_tbl = (f'<div class="scroll"><table class="t"><thead><tr><th>Token</th><th>Call</th><th>Why, and why it could go to zero</th></tr></thead>'
+                 f'<tbody>{wrows}</tbody></table></div>') if wrows else '<p class="muted">Nothing on the watchlist right now.</p>'
 
     hrows = "".join(
         f'<tr><td><b>{_e(r["symbol"])}</b></td><td class="num">{r["top1_wallet_pct"]:.1f}%</td>'
         f'<td class="num">{r["top10_wallet_pct"]:.1f}%</td><td class="num">{r["pool_pct"]:.1f}%</td>'
         f'<td class="num">{int(r["n_wallets_gt_1pct"])}</td></tr>'
         for _, r in holders.iterrows() if pd.notna(r["top10_wallet_pct"]))
-    holders_tbl = (f'<table class="t"><thead><tr><th>Token</th><th class="num">Largest wallet</th>'
+    holders_tbl = (f'<div class="scroll"><table class="t"><thead><tr><th>Token</th><th class="num">Largest wallet</th>'
                    f'<th class="num">Top 10 wallets</th><th class="num">In the pool</th><th class="num">Wallets &gt;1%</th>'
-                   f'</tr></thead><tbody>{hrows}</tbody></table>') if hrows else \
+                   f'</tr></thead><tbody>{hrows}</tbody></table></div>') if hrows else \
         '<p class="muted">No holder snapshots in the last three hours.</p>'
     if spread.get("n"):
         holders_tbl = (f'<p>Across <b>{int(spread["n"])}</b> tokens measured in the last three hours, the typical token has '
@@ -290,8 +290,8 @@ def build() -> Path:
 
     hh = "".join(f'<tr><td>{_e(r["source"])}</td><td class="num">{int(r["pct"])}%</td><td class="num">{int(r["n"])}</td></tr>'
                  for _, r in health.iterrows())
-    health_tbl = (f'<table class="t"><thead><tr><th>Data source</th><th class="num">Calls that worked</th>'
-                  f'<th class="num">Calls</th></tr></thead><tbody>{hh}</tbody></table>') if hh else \
+    health_tbl = (f'<div class="scroll"><table class="t"><thead><tr><th>Data source</th><th class="num">Calls that worked</th>'
+                  f'<th class="num">Calls</th></tr></thead><tbody>{hh}</tbody></table></div>') if hh else \
         '<p class="muted">No calls recorded in the last three hours.</p>'
 
     eq_rows = ""
@@ -309,7 +309,7 @@ def build() -> Path:
 
     since = pd.Timestamp(coll["since"]).strftime("%d %b") if coll.get("since") is not None and pd.notna(coll.get("since")) else "—"
     P = cfg["paper_trading"]
-    return _write(dict(
+    return _write(standalone, out, dict(
         now=now, tiles=_tiles(last, stats, coll), chart=_sparkline(wide), trades_tbl=trades_tbl, stats=stats,
         watch_tbl=watch_tbl, holders_tbl=holders_tbl, health_tbl=health_tbl, mix_html=mix_html, coll=coll,
         since=since, auc_line=auc_line, eq_rows=eq_rows, eq_head=eq_head, P=P))
@@ -359,7 +359,8 @@ font-size:.82rem;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.14);min-w
 .tr b{margin-left:auto}
 .sw{width:9px;height:9px;border-radius:2px;display:inline-block}
 .sw1{background:var(--s1)}.sw2{background:var(--s2)}.sw3{background:var(--s3)}.sw4{background:var(--s4)}
-table.t{width:100%;border-collapse:collapse;font-size:.9rem;margin:8px 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.t{width:100%;border-collapse:collapse;font-size:.9rem;margin:8px 0;min-width:520px}
 table.t th{text-align:left;color:var(--muted);font-weight:600;font-size:.8rem;padding:6px 8px;border-bottom:1px solid var(--line)}
 table.t td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
@@ -371,11 +372,27 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pill.avoid{background:var(--bad);color:#fff}
 details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-size:.9rem}
 .foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
-@media (max-width:640px){.wrap{padding:20px 16px 48px}h1{font-size:1.35rem}.lbl{font-size:10px}}
+@media (max-width:640px){.wrap{padding:20px 16px 48px}h1{font-size:1.35rem}.lbl{font-size:10px}
+.tv{font-size:1.15rem}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
 
-def _write(d: dict) -> Path:
+ARTIFACT_FONTS = """
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+<style>
+body{font-family:"IBM Plex Sans",ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+h1,h2{font-family:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;font-weight:700}
+.tv,.td,td.num,th.num,.axis,.lbl,.lblv,.stamp{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.tl,table.t th{font-family:"IBM Plex Mono",ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;font-size:.7rem}
+.tv{letter-spacing:-.01em}
+</style>
+"""
+
+
+def _write(standalone: bool, out: Path | None, d: dict) -> Path:
     s, coll, P = d["stats"], d["coll"], d["P"]
     n = s.get("n", 0)
     pf = f'{s["profit_factor"]:.2f}' if s.get("profit_factor") else "—"
@@ -383,13 +400,16 @@ def _write(d: dict) -> Path:
                  f'worst single trade \u2212${abs(s.get("worst", 0)):,.0f}') if n else "No closed trades yet."
     weeks_note = (f'The go/no-go report needs at least {P["min_weeks"]} weeks and {P["min_memecoin_trades"]} memecoin '
                   f'trades. So far: {n}.')
-    html_doc = f"""<!doctype html>
+    head = (f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Predix Status</title>
+<title>Predix</title>
 <meta name="description" content="Advisory crypto market intelligence: paper-trading track record, memecoin safety screening and data health.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%A1%3C/text%3E%3C/svg%3E">
-<style>{CSS}</style></head><body><div class="wrap">
+<style>{CSS}</style></head><body>"""
+            if standalone else f"<title>Predix</title>\n<style>{CSS}</style>{ARTIFACT_FONTS}")
+    tail = "</div></body></html>" if standalone else "</div>"
+    html_doc = f"""{head}<div class="wrap">
 
 <h1>Predix</h1>
 <div class="stamp">Advisory crypto market intelligence · generated {d["now"].strftime("%d %B %Y, %H:%M")} UTC</div>
@@ -405,7 +425,7 @@ comparison against simply holding Bitcoin before you read anything else.
 {d["chart"]}
 <p class="muted">{stat_line}</p>
 <details><summary>Show the equity numbers as a table</summary>
-<table class="t"><thead><tr><th>Time (UTC)</th>{d["eq_head"]}</tr></thead><tbody>{d["eq_rows"]}</tbody></table>
+<div class="scroll"><table class="t"><thead><tr><th>Time (UTC)</th>{d["eq_head"]}</tr></thead><tbody>{d["eq_rows"]}</tbody></table></div>
 </details>
 {d["trades_tbl"]}
 <p class="muted">{weeks_note}</p>
@@ -445,10 +465,11 @@ No memecoin is ever presented as a buy.</p>
 Generated by <code>predix report</code>. The full interactive dashboard (run a safety check on any address, screen the
 trending feed, reliability plots) is the Streamlit app — this page is the always-on summary that needs no server.
 </div>
-</div></body></html>"""
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(html_doc, encoding="utf-8")
-    return OUT
+{tail}"""
+    dest = out or OUT
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(html_doc, encoding="utf-8")
+    return dest
 
 
 def main() -> Path:
