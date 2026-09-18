@@ -1,23 +1,51 @@
 #!/usr/bin/env bash
-# Publish the current database (as Parquet) and the trained models to the orphan `data` branch.
+# Publishes two things on two schedules:
 #
-# The branch carries no source history: each job starts a fresh orphan commit and force-pushes it, so the
-# repository never grows no matter how often this runs. Safe to call repeatedly inside one job.
+#   `data` branch  — the whole database as Parquet plus the trained model, every time this is called (~30 min),
+#                    because that is the collector's own continuity: the next job restores from it.
+#   `site` branch  — just the dashboard, at most once every SITE_EVERY_SEC (default 2h).
+#
+# They are separate branches on purpose. A static host redeploys on every push to the branch it watches, and
+# Cloudflare Pages' free tier allows 500 builds a month. Pushing the site every 30 minutes would be ~1,440 a month
+# and the site would stop updating partway through the month. Every two hours is ~360, which fits with headroom.
+# Point the host at `site`, never at `data`.
+#
+# Both branches are orphans, force-pushed, so the repository never grows however often this runs. Safe to call
+# repeatedly inside one job.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv run predix export-seed >/dev/null
-uv run predix report >/dev/null    # data/site/index.html — the dashboard, as one self-contained file
-# Also place it at the branch root: GitHub Pages only offers "/" or "/docs" as a source folder, so a copy here
-# means enabling Pages on this branch is a single toggle with nothing to configure.
-cp data/site/index.html index.html
-printf 'predix dashboard\n' > .nojekyll
+SITE_EVERY_SEC="${SITE_EVERY_SEC:-7200}"
 
+uv run predix export-seed >/dev/null
+uv run predix report >/dev/null            # data/site/index.html — the dashboard, one self-contained file
+
+# ---------------------------------------------------------------- state -> data
 if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "state" ]; then
   git checkout -q --orphan state
   git rm -rqf --cached . >/dev/null 2>&1 || true
 fi
-git add -f data/seed data/models data/site index.html .nojekyll
+git add -f data/seed data/models data/site
 git commit -qm "state $(date -u +%FT%TZ)" --allow-empty
 git push -qf origin HEAD:data
 echo "pushed state at $(date -u +%FT%TZ)"
+
+# ---------------------------------------------------------------- site -> site
+# Built with plumbing rather than a second orphan checkout, so the working tree is never disturbed mid-job.
+# Fetch into an explicit ref, never FETCH_HEAD: the restore step earlier in the job already pointed FETCH_HEAD at
+# the `data` branch, so reading it here would see a fresh timestamp and throttle the site publish forever.
+git fetch --depth 1 origin +refs/heads/site:refs/remotes/origin/site >/dev/null 2>&1 || true
+last=$(git log -1 --format=%ct refs/remotes/origin/site 2>/dev/null || echo 0)
+now=$(date +%s)
+age=$(( now - last ))
+if [ "$age" -lt "$SITE_EVERY_SEC" ]; then
+  echo "site published ${age}s ago; next in $(( SITE_EVERY_SEC - age ))s"
+  exit 0
+fi
+
+page=$(git hash-object -w data/site/index.html)
+nojekyll=$(printf '' | git hash-object -w --stdin)
+tree=$(printf '100644 blob %s\tindex.html\n100644 blob %s\t.nojekyll\n' "$page" "$nojekyll" | git mktree)
+commit=$(git commit-tree "$tree" -m "site $(date -u +%FT%TZ)")
+git push -qf origin "$commit:refs/heads/site"
+echo "published site at $(date -u +%FT%TZ)"

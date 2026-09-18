@@ -50,11 +50,15 @@ Every cloud run also writes `data/site/index.html` — one self-contained file w
 watchlist, holder concentration and data health. Point either host at the `data` branch and you have a public URL
 that updates itself:
 
-- **GitHub Pages** (needs the repo to be public): Settings → Pages → Source "Deploy from a branch" → branch `data`,
-  folder `/ (root)` → Save. The page is published at `https://yaphet19.github.io/predix/` a minute later. The
-  collector already puts `index.html` at that branch's root, so there is nothing else to set.
-- **Cloudflare Pages** (works whether the repo is public or private): dash.cloudflare.com → Workers & Pages → Create →
-  Pages → Connect to Git → this repo → production branch `data`, build command none, output directory `/`.
+Point your host at the **`site`** branch, which holds `index.html` and nothing else. Not `data` — that one carries
+the database and is force-pushed every 30 minutes, which would burn a month of free builds in ten days. The site
+branch is published at most every two hours (`SITE_EVERY_SEC`), about 360 deploys a month.
+
+- **Cloudflare Pages** (works with a private repo): dash.cloudflare.com → Workers & Pages → Create → Pages → Connect
+  to Git → this repo → **production branch `site`**, build command empty, output directory `/`. You get a public
+  `*.pages.dev` URL that anyone can open, and it redeploys itself whenever the collector publishes.
+- **GitHub Pages** (needs the repo to be public): Settings → Pages → Source "Deploy from a branch" → branch `site`,
+  folder `/ (root)`.
 
 **2b. Full dashboard on Streamlit Community Cloud**
 

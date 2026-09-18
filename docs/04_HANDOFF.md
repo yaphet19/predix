@@ -57,8 +57,12 @@ So making the repository public is a data-quality requirement, not just a billin
 
 `predix report` (`src/predix/report.py`) writes `data/site/index.html`: one file, no external requests, light/dark,
 inline-SVG equity chart with a hover layer plus the equivalent table (the palette's light-mode contrast relief rule).
-`scripts/push_state.sh` regenerates it every cycle onto the `data` branch, so Cloudflare Pages (any repo) or GitHub
-Pages (public repo) serves an always-on dashboard with no Python server. Streamlit stays the interactive surface.
+`scripts/push_state.sh` publishes on two schedules: state to `data` every cycle (the collector restores from it), and
+the page alone to `site` at most every 2h (`SITE_EVERY_SEC`). They are separate because a static host rebuilds on
+every push to the branch it watches and Cloudflare Pages' free tier allows 500 builds/month — pointing it at `data`
+would mean ~1,440 and the site would freeze mid-month. The `site` commit is built with git plumbing (hash-object /
+mktree / commit-tree) so a second orphan checkout never disturbs the working tree mid-job. Streamlit stays the
+interactive surface: checking an arbitrary address and screening the live feed need a server.
 
 ## Operational notes (learned overnight 2026-09-17)
 
