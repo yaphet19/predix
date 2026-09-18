@@ -54,12 +54,15 @@ Point your host at the **`site`** branch, which holds `index.html` and nothing e
 the database and is force-pushed every 30 minutes, which would burn a month of free builds in ten days. The site
 branch is published at most every two hours (`SITE_EVERY_SEC`), about 360 deploys a month.
 
-The branch holds `docs/index.html` plus a `wrangler.jsonc`, a layout every host accepts without edits:
+The branch holds the page at **both** the root and in `docs/`, plus a `wrangler.jsonc`. Hosts disagree about where
+to look, and a wrong guess fails with "no static files found" rather than anything you can diagnose, so it is in
+both places:
 
 - **Cloudflare Workers** (the current default flow, works with a private repo): Create → Connect to Git → this repo →
   **production branch `site`**, build command empty, deploy command `npx wrangler deploy`, path `/`. The committed
   `wrangler.jsonc` points Workers at `docs/`, so there is nothing to configure. Pick an API token when prompted.
-- **Cloudflare Pages** (if your account still offers it): same, but output directory `docs` and no token needed.
+- **Cloudflare Pages** (if your account still offers it): no deploy command and no API token — output directory
+  `/` or `docs`, either works. Fewer moving parts than the Workers flow; prefer it when offered.
 - **GitHub Pages** (needs the repo public): Settings → Pages → branch `site`, folder `/docs`.
 
 The page is in a subdirectory rather than the branch root on purpose: an assets directory of `.` makes wrangler
