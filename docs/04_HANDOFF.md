@@ -38,6 +38,13 @@ visibility: **0 (single pass) while private**, because 2,000 free minutes/month 
 public**, where minutes are unlimited and `*/15` + a `concurrency` group yields effectively continuous collection.
 So making the repository public is a data-quality requirement, not just a billing one.
 
+## Static status page (added 2026-09-18)
+
+`predix report` (`src/predix/report.py`) writes `data/site/index.html`: one file, no external requests, light/dark,
+inline-SVG equity chart with a hover layer plus the equivalent table (the palette's light-mode contrast relief rule).
+`scripts/push_state.sh` regenerates it every cycle onto the `data` branch, so Cloudflare Pages (any repo) or GitHub
+Pages (public repo) serves an always-on dashboard with no Python server. Streamlit stays the interactive surface.
+
 ## Operational notes (learned overnight 2026-09-17)
 
 - In the Claude Code cloud container, processes started with `nohup`/`setsid` die when the assistant's turn ends; the

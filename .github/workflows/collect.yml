@@ -10,7 +10,9 @@
 # repository public to get continuous collection.
 #
 # State (the whole DuckDB as Parquet + the trained model) lives on the orphan branch `data`, force-pushed so the
-# repository never grows. Secrets: HELIUS_API_KEY (holder snapshots), COINGECKO_DEMO_KEY (optional).
+# repository never grows. That branch also carries data/site/index.html, a self-contained status page: point GitHub
+# Pages or Cloudflare Pages at the `data` branch to get an always-on public dashboard with no server.
+# Secrets: HELIUS_API_KEY (holder snapshots), COINGECKO_DEMO_KEY (optional).
 name: collect
 on:
   schedule:

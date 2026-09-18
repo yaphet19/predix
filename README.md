@@ -19,7 +19,7 @@ uv run predix dashboard                 # http://localhost:8501 (terminal 2)
 `predix run` discovers new tokens every 2 minutes, snapshots them every 5, safety-checks them, publishes the memecoin
 watchlist, runs the majors signal + paper-trading cycle daily at 00:20 UTC, and marks paper equity every 15 minutes.
 
-Extras: `predix tick` (one stateless collector pass, what the cloud runs), `predix sync` (pull the cloud data), `predix check solana <mint>` (one-off safety check), `predix health`, `predix research` (regenerates the
+Extras: `predix report` (writes the static status page), `predix tick` (one stateless collector pass, what the cloud runs), `predix sync` (pull the cloud data), `predix check solana <mint>` (one-off safety check), `predix health`, `predix research` (regenerates the
 reports in `docs/research/`), `predix backfill 2023-01` (re-download majors history yourself instead of the seed).
 
 ## Run it with your PC off (free, ~10 minutes of clicking)
@@ -44,7 +44,18 @@ depends on your machine. Both are free.
 The workflow reads how long to collect from the repository's own visibility, so step 2 is the only switch: no
 edit is needed when you flip it. `Run workflow` also takes a `loop_minutes` override for a one-off long run.
 
-**2. Dashboard on Streamlit Community Cloud**
+**2a. Always-on status page (no login anywhere, works as soon as the repo is public)**
+
+Every cloud run also writes `data/site/index.html` — one self-contained file with the paper-trading record, the
+watchlist, holder concentration and data health. Point either host at the `data` branch and you have a public URL
+that updates itself:
+
+- **Cloudflare Pages** (works whether the repo is public or private): dash.cloudflare.com → Workers & Pages → Create →
+  Pages → Connect to Git → this repo → production branch `data`, build command none, output directory `data/site`.
+- **GitHub Pages** (needs a public repo): Settings → Pages → Source "Deploy from a branch" → branch `data`, folder
+  `/data/site`.
+
+**2b. Full dashboard on Streamlit Community Cloud**
 
 1. https://share.streamlit.io → sign in with GitHub → Create app → repository `yaphet19/predix`, branch `main`,
    main file `src/predix/dashboard/app.py`. Pick any app URL, e.g. `predix-yaphet.streamlit.app`.
