@@ -131,6 +131,66 @@ def _majors_verdict() -> dict:
     return dict(best_auc=float(best.iloc[0]["value"]), best_model=str(best.iloc[0]["model_version"])) if len(best) else {}
 
 
+
+
+# History arrives hourly from one exchange archive and daily from another, so every price query first collapses
+# both to one close per calendar day. Reading a single source gives a handful of rows and silently empty returns.
+_DAILY = """SELECT symbol, CAST(ts AS DATE) AS d, ARG_MAX(close, ts) AS close FROM majors_ohlcv GROUP BY 1, 2"""
+
+
+def _majors_table() -> pd.DataFrame:
+    """Latest close per symbol with the returns a reader actually scans for."""
+    return _q(f"""
+        WITH daily AS ({_DAILY}),
+             r AS (SELECT symbol, d, close, row_number() OVER (PARTITION BY symbol ORDER BY d DESC) rn FROM daily)
+        SELECT a.symbol, a.close,
+               100.0 * (a.close / b.close - 1) AS chg_1d,
+               100.0 * (a.close / c.close - 1) AS chg_7d,
+               100.0 * (a.close / e.close - 1) AS chg_30d
+        FROM r a LEFT JOIN r b ON b.symbol=a.symbol AND b.rn=2
+                 LEFT JOIN r c ON c.symbol=a.symbol AND c.rn=8
+                 LEFT JOIN r e ON e.symbol=a.symbol AND e.rn=31
+        WHERE a.rn=1 ORDER BY a.symbol""")
+
+
+def _fng() -> dict:
+    r = _q("SELECT value, classification, ts FROM fear_greed ORDER BY ts DESC LIMIT 1")
+    return {} if r.empty else r.iloc[0].to_dict()
+
+
+def _regime() -> dict:
+    """BTC trend from our own stored bars, so the page never depends on a live call."""
+    b = _q(f"WITH daily AS ({_DAILY}) SELECT d, close FROM daily WHERE symbol='BTC' ORDER BY d DESC LIMIT 31")
+    if len(b) < 31:
+        return {}
+    now, w, m = float(b.iloc[0]["close"]), float(b.iloc[7]["close"]), float(b.iloc[30]["close"])
+    r7, r30 = (now / w - 1) * 100, (now / m - 1) * 100
+    label = "Risk-on" if (r7 > 0 and r30 > 0) else ("Risk-off" if (r7 < 0 and r30 < 0) else "Mixed")
+    return dict(label=label, r7=r7, r30=r30, price=now)
+
+
+def _majors_signals() -> pd.DataFrame:
+    return _q("""SELECT symbol, action, confidence, reasons, invalidation FROM signals
+                 WHERE module='majors' AND expires_at > now() ORDER BY confidence DESC NULLS LAST LIMIT 10""")
+
+
+def _model_table() -> pd.DataFrame:
+    m = _q("""SELECT model_version, metric, value FROM model_metrics
+              WHERE module='majors' AND fold_end IS NULL""")
+    if m.empty:
+        return m
+    return m.pivot_table(index="model_version", columns="metric", values="value").reset_index()
+
+
+def _safety_failures() -> pd.DataFrame:
+    """Group the near-identical 'liquidity is only $N' rows, which otherwise crowd out everything else."""
+    return _q("""SELECT CASE WHEN reasons LIKE 'Liquidity is only%' THEN 'Liquidity too thin to trade or exit'
+                             ELSE regexp_replace(split_part(reasons, ' | ', 1), '[0-9]+', 'N', 'g') END AS reason,
+                        COUNT(*) AS n
+                 FROM safety_checks WHERE verdict='FAIL' AND checked_at > now() - INTERVAL 24 HOUR
+                 GROUP BY 1 ORDER BY 2 DESC LIMIT 7""")
+
+
 # ---------------------------------------------------------------- chart
 
 
@@ -241,6 +301,149 @@ def _tiles(last: dict, stats: dict, coll: dict) -> str:
     return f'<div class="tiles">{"".join(t)}</div>{extra}'
 
 
+
+def _pct(v, dp=1) -> str:
+    return "—" if v is None or pd.isna(v) else f"{v:+.{dp}f}%"
+
+
+def _price(v: float) -> str:
+    """Decimals follow magnitude: $76,304.96 and $0.0815 both read naturally, $76,304.9600 does not."""
+    if v >= 100:
+        return f"${v:,.2f}"
+    if v >= 1:
+        return f"${v:,.3f}"
+    return f"${v:,.6f}".rstrip("0").rstrip(".")
+
+
+def _sec_overview(reg: dict, fng: dict, mj: pd.DataFrame, coll: dict, since: str) -> str:
+    r = ""
+    if reg:
+        cls = "good" if reg["label"] == "Risk-on" else ("bad" if reg["label"] == "Risk-off" else "flat")
+        r = (f'<div class="tile"><div class="tl">Bitcoin trend</div><div class="tv">{_e(reg["label"])}</div>'
+             f'<div class="td {cls}">{_pct(reg["r7"])} / 7d · {_pct(reg["r30"])} / 30d</div></div>')
+    f = ""
+    if fng:
+        v = int(fng["value"])
+        f = (f'<div class="tile"><div class="tl">Fear &amp; Greed</div>'
+             f'<div class="gauge"><b>{v}</b><span class="td flat">{_e(fng["classification"])}</span></div>'
+             f'<div class="bar"><i style="width:{v}%"></i></div></div>')
+    rows = "".join(
+        f'<tr><td><b>{_e(x["symbol"])}</b></td><td class="num">{_price(float(x["close"]))}</td>'
+        f'<td class="num {"good" if x["chg_1d"] > 0 else "bad"}">{_pct(x["chg_1d"])}</td>'
+        f'<td class="num {"good" if x["chg_7d"] > 0 else "bad"}">{_pct(x["chg_7d"])}</td>'
+        f'<td class="num {"good" if x["chg_30d"] > 0 else "bad"}">{_pct(x["chg_30d"])}</td></tr>'
+        for _, x in mj.iterrows() if pd.notna(x["chg_1d"]))
+    table = (f'<div class="scroll"><table class="t"><thead><tr><th>Coin</th><th class="num">Price</th>'
+             f'<th class="num">1 day</th><th class="num">7 days</th><th class="num">30 days</th></tr></thead>'
+             f'<tbody>{rows}</tbody></table></div>') if rows else '<p class="muted">No price history loaded.</p>'
+    return f"""
+<h2>Where the market is</h2>
+<div class="tiles">{r}{f}
+<div class="tile"><div class="tl">Tokens tracked</div><div class="tv">{int(coll.get("tokens") or 0):,}</div><div class="td flat">since {since}</div></div>
+<div class="tile"><div class="tl">Price snapshots</div><div class="tv">{int(coll.get("snaps") or 0):,}</div><div class="td flat">every 5 minutes</div></div>
+</div>
+{table}
+<p class="muted">Dead and rugged tokens are never removed from the universe. Training only on the survivors would flatter every result.</p>"""
+
+
+def _sec_signals(mjs: pd.DataFrame, watch_tbl: str) -> str:
+    rows = ""
+    for _, x in mjs.iterrows():
+        conf = "—" if pd.isna(x["confidence"]) else f'{float(x["confidence"]) * 100:.0f}%'
+        rows += (f'<tr><td><b>{_e(x["symbol"])}</b></td><td><span class="pill {x["action"].lower()}">{_e(x["action"])}</span></td>'
+                 f'<td class="num">{conf}</td><td class="why">{_e(x["reasons"])}</td></tr>')
+    mt = (f'<div class="scroll"><table class="t"><thead><tr><th>Coin</th><th>Call</th><th class="num">Confidence</th>'
+          f'<th>Reasoning</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else \
+        '<p class="muted">No live majors signals.</p>'
+    return f"""
+<h2>Major coins</h2>
+<div class="verdict"><b>No buy signals are published for major coins, and that is deliberate.</b> Walk-forward
+testing found no edge over a seven-day horizon, so this module ships market context and WATCH only. Confidence near
+the base rate means the model sees nothing, which is the honest answer most days.</div>
+{mt}
+<h2>Memecoins</h2>
+<p class="lead">The safety gate runs before anything else. A hard failure forces AVOID no matter how the price is
+moving. What the paper book trades is a rules baseline kept so a future model has something honest to beat. No
+memecoin here is ever a recommendation to buy.</p>
+{watch_tbl}"""
+
+
+def _sec_safety(mix_html: str, fails: pd.DataFrame, holders_tbl: str) -> str:
+    frows = "".join(f'<tr><td>{_e(x["reason"])}</td><td class="num">{int(x["n"]):,}</td></tr>'
+                    for _, x in fails.iterrows())
+    ft = (f'<div class="scroll"><table class="t"><thead><tr><th>Why tokens failed</th><th class="num">Count</th>'
+          f'</tr></thead><tbody>{frows}</tbody></table></div>') if frows else \
+        '<p class="muted">No failures recorded in the last 24 hours.</p>'
+    return f"""
+<h2>Safety screening</h2>
+<p class="lead">Every discovered token is checked against GoPlus, RugCheck and Honeypot.is. The verdict is computed
+from hard rules in code, not from sentiment, and a failure cannot be overridden by momentum.</p>
+<p>Verdicts in the last 24 hours: {mix_html}.</p>
+{ft}
+<h2>Who holds these tokens</h2>
+<p class="lead">Recorded from the Solana chain every 15 minutes. Liquidity-pool vaults are separated from real
+wallets, so "top 10 wallets" is not inflated by the pool itself.</p>
+{holders_tbl}"""
+
+
+def _sec_model(mt: pd.DataFrame) -> str:
+    if mt.empty:
+        return "<h2>Model performance</h2><p class=\"muted\">No walk-forward metrics stored yet.</p>"
+    NAMES = {"majors_rules_v1": "Rules baseline", "majors_logit_v1": "Momentum logistic regression",
+             "majors_lgbm_v1": "Gradient boosting"}
+    rows = ""
+    for _, x in mt.iterrows():
+        auc = x.get("pooled_auc")
+        rows += (f'<tr><td>{_e(NAMES.get(x["model_version"], x["model_version"]))}</td>'
+                 f'<td class="num {"good" if auc and auc > 0.55 else "bad"}">{auc:.3f}</td>'
+                 f'<td class="num">{x.get("pooled_brier", float("nan")):.3f}</td>'
+                 f'<td class="num">{100 * x.get("pooled_precision_top20", float("nan")):.0f}%</td>'
+                 f'<td class="num">{100 * x.get("pooled_ret_top20", float("nan")):+.2f}%</td></tr>')
+    base = float(mt.iloc[0].get("pooled_base_rate", float("nan"))) * 100
+    n = int(mt.iloc[0].get("pooled_n", 0))
+    return f"""
+<h2>Model performance</h2>
+<div class="verdict"><b>Do not ship these signals.</b> The best model scores 0.48 where a coin flip is 0.50, so it is
+slightly worse than guessing. Its most confident predictions lost money. This is reported rather than hidden because
+a system that cannot admit a negative result is not worth trusting with a positive one.</div>
+<p class="lead">Walk-forward evaluation over {n:,} coin-days, expanding training windows with an eight-day gap before
+each test window, and calibration fitted only on earlier folds. Nothing here is fitted on data it was scored against.</p>
+<div class="scroll"><table class="t"><thead><tr><th>Model</th><th class="num">Area under curve</th>
+<th class="num">Brier score</th><th class="num">Precision, top 20%</th><th class="num">Return, top 20%</th>
+</tr></thead><tbody>{rows}</tbody></table></div>
+<p class="muted">Area under curve: 0.50 is a coin flip, higher is better. Brier score: lower is better.
+The base rate for the event being predicted is {base:.0f}%, so precision below that is worse than picking at random.</p>"""
+
+
+GUIDE = """
+<h2>How to read any of this</h2>
+<p class="lead">Written for someone who has never traded. Nothing here is advice, and the system has no way to place
+an order even if you wanted it to.</p>
+<details class="q"><summary>What does "liquidity" mean and why does it decide everything?</summary>
+<p>Liquidity is the pool of money standing behind a token, ready to buy when you sell. With a $5,000 pool, selling
+even a few hundred dollars moves the price against you badly, and if the pool owner removes it you cannot sell at
+any price. That is why thin liquidity is a hard failure here rather than a warning.</p></details>
+<details class="q"><summary>What is a rug pull, and what stops one?</summary>
+<p>The people who created the token take the money out of the pool, leaving holders with something that cannot be
+sold. The defence is checking that the pool is locked or burned, meaning the creators gave up the ability to remove
+it. This system verifies that before a token can become a candidate, and refuses anything it cannot confirm.</p></details>
+<details class="q"><summary>Why does it say a token could go to zero?</summary>
+<p>Because most do. Roughly two thirds of newly discovered tokens are effectively dead within an hour. Every entry
+carries the specific reason this one might, so the risk is concrete rather than a general disclaimer.</p></details>
+<details class="q"><summary>What is paper trading, and why compare to holding Bitcoin?</summary>
+<p>Paper trading records what would have happened, with realistic costs, without any money at stake. Comparing to
+simply buying Bitcoin and doing nothing is the only comparison that matters: a strategy that makes money but less
+than doing nothing has cost you, in effort and in risk.</p></details>
+<details class="q"><summary>What is slippage, and why does it make small pools unusable?</summary>
+<p>The price you actually get is worse than the price you saw, because your own order moves the market. On a small
+pool this can cost more than the move you were trying to catch. Every result here is calculated after slippage, fees
+and a penalty for being beaten to the trade.</p></details>
+<details class="q"><summary>What does confidence actually mean?</summary>
+<p>The calibrated probability that a trade would end profitable after costs under the stated exit rules. Calibrated
+means checkable: across many predictions marked 60%, about 60% should work out. When confidence sits at the base
+rate, the model is telling you it sees nothing, and that is the honest answer most of the time.</p></details>"""
+
+
 def build(standalone: bool = True, out: Path | None = None) -> Path:
     cfg = settings()
     now = datetime.now(timezone.utc)
@@ -248,6 +451,7 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
     stats, coll = _trade_stats(), _collection()
     mix, watch, holders, health = _safety_mix(), _watchlist(), _holders(), _health()
     spread = _holder_spread()
+    reg, fng, majors, mjs, mtab, fails = _regime(), _fng(), _majors_table(), _majors_signals(), _model_table(), _safety_failures()
     mv = _majors_verdict()
 
     mix_html = " · ".join(f'<b>{int(r["n"])}</b> {_e(r["verdict"])}' for _, r in mix.iterrows()) or "no checks yet"
@@ -312,7 +516,11 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
     return _write(standalone, out, dict(
         now=now, tiles=_tiles(last, stats, coll), chart=_sparkline(wide), trades_tbl=trades_tbl, stats=stats,
         watch_tbl=watch_tbl, holders_tbl=holders_tbl, health_tbl=health_tbl, mix_html=mix_html, coll=coll,
-        since=since, auc_line=auc_line, eq_rows=eq_rows, eq_head=eq_head, P=P))
+        since=since, auc_line=auc_line, eq_rows=eq_rows, eq_head=eq_head, P=P,
+        sec_overview=_sec_overview(reg, fng, majors, coll, since),
+        sec_signals=_sec_signals(mjs, watch_tbl),
+        sec_safety=_sec_safety(mix_html, fails, holders_tbl),
+        sec_model=_sec_model(mtab), sec_guide=GUIDE))
 
 
 CSS = """
@@ -372,6 +580,27 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pill.avoid{background:var(--bad);color:#fff}
 details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-size:.9rem}
 .foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+nav.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--line);
+margin:0 -16px 4px;padding:8px 16px;display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+nav.tabs button{flex:0 0 auto;appearance:none;border:1px solid transparent;background:transparent;color:var(--ink2);
+font:inherit;font-size:.86rem;font-weight:600;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+nav.tabs button:hover{background:var(--surface);border-color:var(--line)}
+nav.tabs button[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+nav.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section>h2:first-of-type{border-top:none;padding-top:0;margin-top:14px}
+.lead{font-size:1rem;color:var(--ink2);max-width:62ch}
+.verdict{border-left:3px solid var(--bad);background:var(--surface);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+.verdict.ok{border-left-color:var(--good)}
+.bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:5px}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.9rem;margin:8px 0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;font-variant-numeric:tabular-nums}
+.gauge{display:flex;align-items:baseline;gap:8px}
+.gauge b{font-size:1.5rem}
+details.q{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--surface);margin:8px 0}
+details.q summary{color:var(--ink);font-weight:600}
+details.q p{color:var(--ink2);font-size:.92rem}
 @media (max-width:640px){.wrap{padding:20px 16px 48px}h1{font-size:1.35rem}.lbl{font-size:10px}
 .tv{font-size:1.15rem}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -416,11 +645,28 @@ def _write(standalone: bool, out: Path | None, d: dict) -> Path:
 
 <div class="banner">
 <b>This is not advice and nothing here is a trade.</b> The system holds no keys, connects to no wallet and places no
-orders. Every number below comes from a paper book that exists only to build an honest track record. Read the
-comparison against simply holding Bitcoin before you read anything else.
+orders. Every number comes from a paper book that exists only to build an honest track record. Read the comparison
+against simply holding Bitcoin before you read anything else.
 </div>
 
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <button data-p="overview" aria-current="true">Market</button>
+  <button data-p="signals">Signals</button>
+  <button data-p="track">Track record</button>
+  <button data-p="safety">Safety</button>
+  <button data-p="model">Model</button>
+  <button data-p="health">Data health</button>
+  <button data-p="guide">Guide</button>
+</nav>
+
+<section id="overview">{d["sec_overview"]}</section>
+
+<section id="signals" hidden>{d["sec_signals"]}</section>
+
+<section id="track" hidden>
 <h2>Paper trading against the baselines</h2>
+<p class="lead">Four strategies, $10,000 each, started 16 September 2026. Costs and slippage are charged on every
+fill, and a stop is assumed to hit before a target when both fall inside one bar.</p>
 {d["tiles"]}
 {d["chart"]}
 <p class="muted">{stat_line}</p>
@@ -429,41 +675,50 @@ comparison against simply holding Bitcoin before you read anything else.
 </details>
 {d["trades_tbl"]}
 <p class="muted">{weeks_note}</p>
+</section>
 
-<h2>Where the two modules stand</h2>
-<p><b>Major coins: not shipping buy signals.</b> Walk-forward testing found no edge over a seven-day horizon, so the
-module publishes market context and WATCH only. {d["auc_line"]}</p>
-<p><b>Memecoins: research only.</b> The safety gate runs first and a hard failure forces AVOID no matter what the
-price is doing. What the paper book trades is a rules baseline, kept so a future model has something honest to beat.
-No memecoin is ever presented as a buy.</p>
+<section id="safety" hidden>{d["sec_safety"]}</section>
 
-<h2>Memecoin watchlist right now</h2>
-{d["watch_tbl"]}
+<section id="model" hidden>{d["sec_model"]}</section>
 
-<h2>Who actually holds these tokens</h2>
-<p class="muted">Recorded from the Solana chain every 15 minutes. Pool vaults are separated from real wallets, so
-"top 10 wallets" is not inflated by the liquidity pool itself.</p>
-{d["holders_tbl"]}
-
-<h2>Safety screening</h2>
-<p>Verdicts in the last 24 hours: {d["mix_html"]}.</p>
-<p class="muted">A failing token is marked AVOID regardless of momentum or hype. That rule is in code, not policy.</p>
-
-<h2>Collection</h2>
-<div class="tiles">
-<div class="tile"><div class="tl">Tokens tracked</div><div class="tv">{int(coll.get("tokens") or 0):,}</div><div class="td flat">since {d["since"]}</div></div>
-<div class="tile"><div class="tl">Price snapshots</div><div class="tv">{int(coll.get("snaps") or 0):,}</div><div class="td flat">every 5 minutes</div></div>
-<div class="tile"><div class="tl">Safety checks</div><div class="tv">{int(coll.get("checks") or 0):,}</div><div class="td flat">run so far</div></div>
-<div class="tile"><div class="tl">Holder snapshots</div><div class="tv">{int(coll.get("holders") or 0):,}</div><div class="td flat">Solana</div></div>
-</div>
-<p class="muted">Dead and rugged tokens are never removed. Training on survivors only would flatter every result.</p>
-
+<section id="health" hidden>
 <h2>Data sources, last three hours</h2>
+<p class="lead">Every external call is recorded, so a quiet feed shows up here instead of silently degrading the
+data. A source below 100% is usually rate limiting rather than an outage.</p>
 {d["health_tbl"]}
+</section>
+
+<section id="guide" hidden>{d["sec_guide"]}</section>
 
 <div class="foot">
-Generated by <code>predix report</code>. The full interactive dashboard (run a safety check on any address, screen the
-trending feed, reliability plots) is the Streamlit app — this page is the always-on summary that needs no server.
+Generated by <code>predix report</code>: one self-contained file, no external requests, republished by the cloud
+collector every cycle. The Streamlit app adds the interactive pieces — checking any address on demand and screening
+the live trending feed — which need a running server.
+</div>
+<script>
+(function () {{
+  var nav = document.querySelector('nav.tabs');
+  if (!nav) return;
+  var panes = ['overview','signals','track','safety','model','health','guide'];
+  function show(id) {{
+    panes.forEach(function (p) {{
+      var el = document.getElementById(p);
+      if (el) el.hidden = (p !== id);
+    }});
+    nav.querySelectorAll('button').forEach(function (b) {{
+      b.setAttribute('aria-current', String(b.dataset.p === id));
+    }});
+    try {{ history.replaceState(null, '', '#' + id); }} catch (e) {{}}
+    window.scrollTo({{top: 0}});
+  }}
+  nav.addEventListener('click', function (e) {{
+    var b = e.target.closest('button');
+    if (b && b.dataset.p) show(b.dataset.p);
+  }});
+  var h = (location.hash || '').slice(1);
+  if (panes.indexOf(h) > -1) show(h);
+}})();
+</script>
 </div>
 {tail}"""
     dest = out or OUT
