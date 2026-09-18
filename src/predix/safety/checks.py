@@ -31,6 +31,15 @@ def _b(x) -> bool | None:
 # ---------------------------------------------------------------- fetch & normalize
 
 
+# Market types where "locked" is true by construction rather than by anyone's choice. A pump.fun bonding curve
+# always reports 100% locked: nobody can pull it because the curve holds it until the token graduates. That is not
+# the protection the number sounds like — the money can still leave, it just leaves by graduating rather than by a
+# withdrawal. Measured 2026-09-18: a token reading PASS with lp_locked_pct=100 lost 97% of its liquidity in 15
+# minutes this way. So record how much of the "locked" figure is merely a bonding curve, rather than pretending
+# one number covers both cases.
+BONDING_CURVE_MARKETS = ("pump_fun", "pumpfun", "bonk_launchpad", "moonshot", "boop", "believe")
+
+
 def _rugcheck_lp_locked_pct(rc: dict) -> float | None:
     """Share of this token's liquidity that is locked or burned, 0-100, weighted by how deep each market is.
 
@@ -63,6 +72,20 @@ def _rugcheck_lp_locked_pct(rc: dict) -> float | None:
         return max(fallback)            # no USD figures to weight by: fall back to the best market we could read
     top = rc.get("lpLockedPct")
     return _f(top, 0) if top is not None else None
+
+
+def _rugcheck_bonding_curve_share(rc: dict) -> float | None:
+    """Share of this token's market depth, 0-100, that sits in a bonding curve rather than a normal pool."""
+    num = den = 0.0
+    for m in rc.get("markets") or []:
+        lp = m.get("lp") if isinstance(m.get("lp"), dict) else {}
+        weight = _f(lp.get("baseUSD"), 0) or 0.0
+        if weight <= 0:
+            continue
+        den += weight
+        if str(m.get("marketType") or "").lower() in BONDING_CURVE_MARKETS:
+            num += weight
+    return None if den <= 0 else 100.0 * num / den
 
 
 def facts_solana(mint: str) -> dict:
@@ -100,6 +123,7 @@ def facts_solana(mint: str) -> dict:
         facts["rugcheck_score_norm"] = _f(rc.get("score_normalised"))
         facts["rugcheck_risks"] = [(x.get("name"), x.get("level")) for x in (rc.get("risks") or [])]
         facts["lp_locked_pct"] = _rugcheck_lp_locked_pct(rc)
+        facts["lp_bonding_curve_pct"] = _rugcheck_bonding_curve_share(rc)
         th = rc.get("topHolders") or []
         if th and facts.get("top10_pct") is None:
             pcts = sorted((_f(h.get("pct"), 0) for h in th), reverse=True)

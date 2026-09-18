@@ -75,3 +75,19 @@ def test_lp_locked_falls_back_when_the_api_omits_pieces():
     # older payloads put the percentage on the market itself, or only at the top level
     assert _rugcheck_lp_locked_pct({"markets": [{"lpLockedPct": 55, "lp": {"baseUSD": 100.0}}]}) == 55
     assert _rugcheck_lp_locked_pct({"lpLockedPct": 42}) == 42
+
+
+def test_bonding_curve_share_separates_locked_by_construction_from_locked_by_choice():
+    from predix.safety.checks import _rugcheck_bonding_curve_share, _rugcheck_lp_locked_pct
+    # A pump.fun curve reports 100% locked because nobody *can* pull it, not because anyone chose not to.
+    curve_only = {"markets": [{"marketType": "pump_fun", "lp": {"lpLockedPct": 100, "baseUSD": 80000.0}}]}
+    assert _rugcheck_lp_locked_pct(curve_only) == 100
+    assert _rugcheck_bonding_curve_share(curve_only) == 100.0
+    # A real locked pool looks identical on lock alone, and is told apart only by this second number.
+    real_pool = {"markets": [{"marketType": "raydium", "lp": {"lpLockedPct": 100, "baseUSD": 80000.0}}]}
+    assert _rugcheck_lp_locked_pct(real_pool) == 100
+    assert _rugcheck_bonding_curve_share(real_pool) == 0.0
+    mixed = {"markets": [{"marketType": "pump_fun", "lp": {"lpLockedPct": 100, "baseUSD": 75000.0}},
+                         {"marketType": "meteora_damm_v2", "lp": {"lpLockedPct": 100, "baseUSD": 25000.0}}]}
+    assert _rugcheck_bonding_curve_share(mixed) == 75.0
+    assert _rugcheck_bonding_curve_share({"markets": []}) is None
