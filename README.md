@@ -58,9 +58,15 @@ The branch holds the page at **both** the root and in `docs/`, plus a `wrangler.
 to look, and a wrong guess fails with "no static files found" rather than anything you can diagnose, so it is in
 both places:
 
-- **Cloudflare Workers** (the current default flow, works with a private repo): Create → Connect to Git → this repo →
-  **production branch `site`**, build command empty, deploy command `npx wrangler deploy`, path `/`. The committed
-  `wrangler.jsonc` points Workers at `docs/`, so there is nothing to configure. Pick an API token when prompted.
+- **Cloudflare, hands-off (recommended).** Add two repository secrets and the collector deploys the dashboard itself
+  at the end of every cycle that republished it — no dashboard clicking, and the token never leaves GitHub:
+  1. Cloudflare dashboard → My Profile → API Tokens → Create Token → **Edit Cloudflare Workers** template → Create.
+  2. Copy your Account ID from the Workers & Pages overview page.
+  3. GitHub → Settings → Secrets and variables → Actions → add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+  Leave them unset and nothing breaks; the deploy step just skips.
+- **Cloudflare via the dashboard** (if you prefer clicking): Create → Connect to Git → this repo → **production branch
+  `site`**, build command empty, deploy command `npx wrangler deploy`, path `/`. The committed `wrangler.jsonc`
+  points Workers at `docs/`, so there is nothing else to configure.
 - **Cloudflare Pages** (if your account still offers it): no deploy command and no API token — output directory
   `/` or `docs`, either works. Fewer moving parts than the Workers flow; prefer it when offered.
 - **GitHub Pages** (needs the repo public): Settings → Pages → branch `site`, folder `/docs`.
