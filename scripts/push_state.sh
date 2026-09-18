@@ -67,4 +67,7 @@ tree=$(printf '100644 blob %s\t.nojekyll\n040000 tree %s\tdocs\n100644 blob %s\t
         "$nojekyll" "$docs" "$page" "$config" | git mktree)
 commit=$(git commit-tree "$tree" -m "site $(date -u +%FT%TZ)")
 git push -qf origin "$commit:refs/heads/site"
+# Marker for the workflow's Cloudflare step: deploy only on the cycles that actually republished, so a throttled
+# run does not spend a deployment on identical content.
+: > "${SITE_PUBLISHED_MARKER:-/tmp/predix-site-published}"
 echo "published site at $(date -u +%FT%TZ)"

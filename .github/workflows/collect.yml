@@ -35,6 +35,10 @@ jobs:
     env:
       HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
       COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
+      # Optional. Set both and the dashboard deploys itself to Cloudflare at the end of every cycle that
+      # republished it; leave them unset and everything else still works, the step just skips.
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PREDIX_REMOTE_DATA: "0"
       TICK_EVERY_SEC: "300"
       PUSH_EVERY_SEC: "1800"
@@ -103,3 +107,23 @@ jobs:
       - name: Publish final state
         if: always()
         run: ./scripts/push_state.sh
+
+      # Deploying from here rather than a push-triggered workflow: pushes made with the built-in GITHUB_TOKEN do not
+      # start workflows, so a `on: push: branches: [site]` job would never fire for the collector's own commits.
+      - name: Deploy the dashboard to Cloudflare
+        if: always() && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          if [ ! -f /tmp/predix-site-published ]; then
+            echo "site was not republished this cycle; nothing to deploy"
+            exit 0
+          fi
+          rm -rf /tmp/cf && mkdir -p /tmp/cf/docs
+          cp data/site/index.html /tmp/cf/docs/index.html
+          cat > /tmp/cf/wrangler.jsonc <<'JSON'
+          {
+            "name": "predix",
+            "compatibility_date": "2024-09-23",
+            "assets": { "directory": "./docs" }
+          }
+          JSON
+          cd /tmp/cf && npx --yes wrangler@4 deploy
