@@ -281,9 +281,22 @@ def _sparkline(wide: pd.DataFrame) -> str:
 
 
 def _tiles(last: dict, stats: dict, coll: dict) -> str:
-    bench = last.get("hold_btc")
-    sysm = last.get("memecoin_rules")
-    rel = (sysm - bench) if (bench and sysm) else None
+    """Hero answers the only question that matters, then the four books in equal-weight tiles beneath it."""
+    bench, sysm = last.get("hold_btc"), last.get("memecoin_rules")
+    hero = ""
+    if bench and sysm:
+        rel = sysm - bench
+        ahead = rel > 0
+        sign = "+" if ahead else "\u2212"
+        word = "ahead of" if ahead else "behind"
+        hero = f"""<div class="hero">
+  <div><div class="cap">Research book vs simply holding Bitcoin</div>
+    <div class="big {"good" if ahead else "bad"}">{sign}${abs(rel):,.0f}</div></div>
+  <div><div class="cap">Memecoin rules</div><div class="big">${sysm:,.0f}</div></div>
+  <div><div class="cap">Hold Bitcoin</div><div class="big">${bench:,.0f}</div></div>
+  <div class="side">This is the test. A strategy that makes money but less than doing nothing has cost you, in
+  effort and in risk. Right now the rules baseline is <b>{word}</b> doing nothing.</div>
+</div>"""
     t = []
     for k in ORDER:
         if k not in last:
@@ -294,12 +307,55 @@ def _tiles(last: dict, stats: dict, coll: dict) -> str:
         cls = "good" if pct > 0 else ("bad" if pct < 0 else "flat")
         t.append(f'<div class="tile"><div class="tl">{_e(label)}</div><div class="tv">${v:,.0f}</div>'
                  f'<div class="td {cls}">{pct:+.2f}%</div></div>')
-    extra = ""
-    if rel is not None:
-        extra = (f'<p class="note">The research memecoin book is <b>${abs(rel):,.0f} {"ahead of" if rel > 0 else "behind"}</b> '
-                 f'simply holding Bitcoin over the same window. That comparison, not the raw return, is the test.</p>')
-    return f'<div class="tiles">{"".join(t)}</div>{extra}'
+    return f'{hero}<div class="tiles">{"".join(t)}</div>'
 
+
+def _spark(vals: list[float], w: int = 108, h: int = 26) -> str:
+    """Inline 30-day price sparkline. One series, so no legend; the row's own label names it."""
+    vals = [v for v in vals if v is not None and not pd.isna(v)]
+    if len(vals) < 3:
+        return ""
+    lo, hi = min(vals), max(vals)
+    rng = (hi - lo) or 1.0
+    step = (w - 2) / (len(vals) - 1)
+    pts = " ".join(f"{1 + i * step:.1f},{h - 3 - (v - lo) / rng * (h - 6):.1f}" for i, v in enumerate(vals))
+    last_x, last_y = 1 + (len(vals) - 1) * step, h - 3 - (vals[-1] - lo) / rng * (h - 6)
+    cls = "up" if vals[-1] >= vals[0] else "dn"
+    return (f'<svg class="spark {cls}" viewBox="0 0 {w} {h}" width="{w}" height="{h}" aria-hidden="true">'
+            f'<polyline points="{pts}"/><circle cx="{last_x:.1f}" cy="{last_y:.1f}" r="2.2"/></svg>')
+
+
+def _stacked(parts: list[tuple[str, int, str]]) -> str:
+    """Proportion bar for the safety verdict mix. Status colours, always beside a written label."""
+    total = sum(n for _, n, _ in parts) or 1
+    segs = "".join(f'<i class="{cls}" style="width:{100 * n / total:.2f}%" title="{_e(label)}: {n:,}"></i>'
+                   for label, n, cls in parts if n)
+    keys = "".join(f'<span class="key"><i class="{cls}"></i>{_e(label)} <b>{n:,}</b> '
+                   f'<span class="muted">({100 * n / total:.0f}%)</span></span>' for label, n, cls in parts if n)
+    return f'<div class="stack">{segs}</div><div class="keys">{keys}</div>'
+
+
+def _barchart(rows: list[tuple[str, int, float]]) -> str:
+    """Horizontal bars for exit reasons: count sets the bar, profit or loss sets the colour."""
+    if not rows:
+        return ""
+    top = max(n for _, n, _ in rows) or 1
+    out = ""
+    for label, n, pnl in rows:
+        sign = "+" if pnl > 0 else "−"
+        good = "good" if pnl > 0 else "bad"
+        out += (f'<div class="brow"><span class="blab">{_e(label)}</span>'
+                f'<span class="btrack"><i class="{good}" style="width:{100 * n / top:.1f}%"></i></span>'
+                f'<span class="bn">{n}</span>'
+                f'<span class="bp {good}">{sign}${abs(pnl):,.0f}</span></div>')
+    return f'<div class="bars">{out}</div>'
+
+
+def _majors_spark_data() -> dict[str, list[float]]:
+    d = _q(f"""WITH daily AS ({_DAILY}),
+                    r AS (SELECT symbol, d, close, row_number() OVER (PARTITION BY symbol ORDER BY d DESC) rn FROM daily)
+               SELECT symbol, d, close FROM r WHERE rn <= 30 ORDER BY symbol, d""")
+    return {} if d.empty else {sym: list(g["close"]) for sym, g in d.groupby("symbol")}
 
 
 def _pct(v, dp=1) -> str:
@@ -315,7 +371,7 @@ def _price(v: float) -> str:
     return f"${v:,.6f}".rstrip("0").rstrip(".")
 
 
-def _sec_overview(reg: dict, fng: dict, mj: pd.DataFrame, coll: dict, since: str) -> str:
+def _sec_overview(reg: dict, fng: dict, mj: pd.DataFrame, coll: dict, since: str, sparks: dict) -> str:
     r = ""
     if reg:
         cls = "good" if reg["label"] == "Risk-on" else ("bad" if reg["label"] == "Risk-off" else "flat")
@@ -331,10 +387,11 @@ def _sec_overview(reg: dict, fng: dict, mj: pd.DataFrame, coll: dict, since: str
         f'<tr><td><b>{_e(x["symbol"])}</b></td><td class="num">{_price(float(x["close"]))}</td>'
         f'<td class="num {"good" if x["chg_1d"] > 0 else "bad"}">{_pct(x["chg_1d"])}</td>'
         f'<td class="num {"good" if x["chg_7d"] > 0 else "bad"}">{_pct(x["chg_7d"])}</td>'
-        f'<td class="num {"good" if x["chg_30d"] > 0 else "bad"}">{_pct(x["chg_30d"])}</td></tr>'
+        f'<td class="num {"good" if x["chg_30d"] > 0 else "bad"}">{_pct(x["chg_30d"])}</td>'
+        f'<td>{_spark(sparks.get(x["symbol"], []))}</td></tr>'
         for _, x in mj.iterrows() if pd.notna(x["chg_1d"]))
     table = (f'<div class="scroll"><table class="t"><thead><tr><th>Coin</th><th class="num">Price</th>'
-             f'<th class="num">1 day</th><th class="num">7 days</th><th class="num">30 days</th></tr></thead>'
+             f'<th class="num">1 day</th><th class="num">7 days</th><th class="num">30 days</th><th>30-day shape</th></tr></thead>'
              f'<tbody>{rows}</tbody></table></div>') if rows else '<p class="muted">No price history loaded.</p>'
     return f"""
 <h2>Where the market is</h2>
@@ -368,7 +425,7 @@ memecoin here is ever a recommendation to buy.</p>
 {watch_tbl}"""
 
 
-def _sec_safety(mix_html: str, fails: pd.DataFrame, holders_tbl: str) -> str:
+def _sec_safety(mix: pd.DataFrame, fails: pd.DataFrame, holders_tbl: str) -> str:
     frows = "".join(f'<tr><td>{_e(x["reason"])}</td><td class="num">{int(x["n"]):,}</td></tr>'
                     for _, x in fails.iterrows())
     ft = (f'<div class="scroll"><table class="t"><thead><tr><th>Why tokens failed</th><th class="num">Count</th>'
@@ -378,7 +435,9 @@ def _sec_safety(mix_html: str, fails: pd.DataFrame, holders_tbl: str) -> str:
 <h2>Safety screening</h2>
 <p class="lead">Every discovered token is checked against GoPlus, RugCheck and Honeypot.is. The verdict is computed
 from hard rules in code, not from sentiment, and a failure cannot be overridden by momentum.</p>
-<p>Verdicts in the last 24 hours: {mix_html}.</p>
+{_stacked([(l, int(mix[mix.verdict == v]["n"].sum()), c) for v, l, c in
+            [("PASS", "Passed", "pass"), ("WARN", "Warnings", "warn"), ("FAIL", "Failed", "fail")]])}
+<p class="muted">Last 24 hours. A failed token is marked AVOID regardless of momentum or hype.</p>
 {ft}
 <h2>Who holds these tokens</h2>
 <p class="lead">Recorded from the Solana chain every 15 minutes. Liquidity-pool vaults are separated from real
@@ -463,8 +522,8 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
             sign = "+" if r["sum"] > 0 else "\u2212"
             rows += (f'<tr><td>{_e(str(reason).replace("_", " "))}</td><td class="num">{int(r["count"])}</td>'
                      f'<td class="num {cls}">{sign}${abs(r["sum"]):,.0f}</td></tr>')
-    trades_tbl = (f'<div class="scroll"><table class="t"><thead><tr><th>How the trade ended</th><th class="num">Trades</th>'
-                  f'<th class="num">Net P&amp;L</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else \
+    trades_tbl = _barchart([(str(reason).replace("_", " "), int(r["count"]), float(r["sum"]))
+                            for reason, r in stats["by_reason"].iterrows()]) if stats.get("n") else \
         '<p class="muted">No closed trades yet.</p>'
 
     wrows = ""
@@ -517,9 +576,9 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
         now=now, tiles=_tiles(last, stats, coll), chart=_sparkline(wide), trades_tbl=trades_tbl, stats=stats,
         watch_tbl=watch_tbl, holders_tbl=holders_tbl, health_tbl=health_tbl, mix_html=mix_html, coll=coll,
         since=since, auc_line=auc_line, eq_rows=eq_rows, eq_head=eq_head, P=P,
-        sec_overview=_sec_overview(reg, fng, majors, coll, since),
+        sec_overview=_sec_overview(reg, fng, majors, coll, since, _majors_spark_data()),
         sec_signals=_sec_signals(mjs, watch_tbl),
-        sec_safety=_sec_safety(mix_html, fails, holders_tbl),
+        sec_safety=_sec_safety(mix, fails, holders_tbl),
         sec_model=_sec_model(mtab), sec_guide=GUIDE))
 
 
@@ -580,12 +639,38 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pill.avoid{background:var(--bad);color:#fff}
 details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-size:.9rem}
 .foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+.spark{vertical-align:middle;overflow:visible}
+.spark polyline{fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.spark.up polyline,.spark.up circle{stroke:var(--good);fill:none}
+.spark.up circle{fill:var(--good)}
+.spark.dn polyline{stroke:var(--bad)}
+.spark.dn circle{fill:var(--bad);stroke:none}
+.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line);margin:12px 0 8px;gap:2px}
+.stack>i{display:block;height:100%}
+.stack>i.pass{background:var(--good)}.stack>i.warn{background:var(--warn)}.stack>i.fail{background:var(--bad)}
+.keys{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.85rem;color:var(--ink2)}
+.key{display:inline-flex;align-items:center;gap:6px}
+.key>i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.key>i.pass{background:var(--good)}.key>i.warn{background:var(--warn)}.key>i.fail{background:var(--bad)}
+.bars{margin:10px 0;display:grid;gap:7px}
+.brow{display:grid;grid-template-columns:150px 1fr 34px 76px;align-items:center;gap:10px;font-size:.87rem}
+.blab{color:var(--ink2)}
+.btrack{background:var(--line);border-radius:4px;height:9px;overflow:hidden}
+.btrack>i{display:block;height:100%;border-radius:4px}
+.btrack>i.good{background:var(--good)}.btrack>i.bad{background:var(--bad)}
+.bn,.bp{text-align:right;font-variant-numeric:tabular-nums}
+.hero{border:1px solid var(--line);border-radius:14px;padding:18px 20px;background:var(--surface);margin:16px 0 4px;
+display:flex;flex-wrap:wrap;gap:18px 32px;align-items:flex-end}
+.hero .big{font-size:2.1rem;font-weight:700;letter-spacing:-.03em;line-height:1.05}
+.hero .cap{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.07em;margin-bottom:2px}
+.hero .side{color:var(--ink2);font-size:.92rem;max-width:44ch}
 nav.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--line);
 margin:0 -16px 4px;padding:8px 16px;display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 nav.tabs button{flex:0 0 auto;appearance:none;border:1px solid transparent;background:transparent;color:var(--ink2);
 font:inherit;font-size:.86rem;font-weight:600;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
 nav.tabs button:hover{background:var(--surface);border-color:var(--line)}
-nav.tabs button[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+nav.tabs button[aria-current="true"]{background:transparent;border-color:transparent;color:var(--ink);
+box-shadow:inset 0 -2px 0 var(--accent);border-radius:0}
 nav.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 section>h2:first-of-type{border-top:none;padding-top:0;margin-top:14px}
 .lead{font-size:1rem;color:var(--ink2);max-width:62ch}
@@ -602,7 +687,8 @@ details.q{border:1px solid var(--line);border-radius:10px;padding:10px 14px;back
 details.q summary{color:var(--ink);font-weight:600}
 details.q p{color:var(--ink2);font-size:.92rem}
 @media (max-width:640px){.wrap{padding:20px 16px 48px}h1{font-size:1.35rem}.lbl{font-size:10px}
-.tv{font-size:1.15rem}}
+.tv{font-size:1.15rem}.hero .big{font-size:1.7rem}.brow{grid-template-columns:110px 1fr 28px 64px;font-size:.8rem}
+.spark{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 

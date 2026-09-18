@@ -50,15 +50,17 @@ Every cloud run also writes `data/site/index.html` — one self-contained file w
 watchlist, holder concentration and data health. Point either host at the `data` branch and you have a public URL
 that updates itself:
 
+- **GitHub Pages** (needs the repo to be public): Settings → Pages → Source "Deploy from a branch" → branch `data`,
+  folder `/ (root)` → Save. The page is published at `https://yaphet19.github.io/predix/` a minute later. The
+  collector already puts `index.html` at that branch's root, so there is nothing else to set.
 - **Cloudflare Pages** (works whether the repo is public or private): dash.cloudflare.com → Workers & Pages → Create →
-  Pages → Connect to Git → this repo → production branch `data`, build command none, output directory `data/site`.
-- **GitHub Pages** (needs a public repo): Settings → Pages → Source "Deploy from a branch" → branch `data`, folder
-  `/data/site`.
+  Pages → Connect to Git → this repo → production branch `data`, build command none, output directory `/`.
 
 **2b. Full dashboard on Streamlit Community Cloud**
 
-1. https://share.streamlit.io → sign in with GitHub → Create app → repository `yaphet19/predix`, branch `main`,
-   main file `src/predix/dashboard/app.py`. Pick any app URL, e.g. `predix-yaphet.streamlit.app`.
+1. Open the pre-filled deploy link, which carries the repository, branch and entry point already:
+   <https://share.streamlit.io/deploy?repository=yaphet19%2Fpredix&branch=main&mainModule=src%2Fpredix%2Fdashboard%2Fapp.py>
+   Sign in with GitHub, choose your app URL, press Deploy.
 2. Advanced settings → Secrets (only needed if the repo stayed private): `GITHUB_TOKEN = "<fine-grained token, Contents: read>"`.
 3. Deploy. The app pulls the latest data from the `data` branch every 5 minutes. Streamlit sleeps the app after a few
    days without visitors; opening the URL wakes it in ~30 seconds and the data branch keeps collecting meanwhile.
