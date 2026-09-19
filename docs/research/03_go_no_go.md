@@ -6,6 +6,45 @@ trade count is now met; the 4 weeks are not, and the record so far is losing._
 
 ## Running log (updated as evidence arrives — written before we know how it ends)
 
+**2026-09-19, 02:40 UTC. Correction: most of what this system calls a "rug" is not a rug, and no liquidity lock
+could have prevented it.**
+
+A second liquidity-pull exit arrived, and it breaks yesterday's explanation. SpaceX: entered at $123k liquidity,
+exited 25 minutes later at −$95. It had passed safety 100/100 with `lp_locked_pct = 100` **and
+`lp_bonding_curve_pct = 0`** — a genuinely locked pool, not a bonding curve, so the 18 Sep explanation does not apply.
+
+The snapshots say what happened:
+
+| 5-minute snapshot | Liquidity | Price | Sells (1h) |
+|---|---|---|---|
+| 02:10 | $129,280 | 0.00215 | 5,147 |
+| 02:20 | $144,958 | 0.00270 | 8,302 |
+| 02:25 | $2,009 | 0.00000199 | 11,462 |
+
+Price fell **99.9%** in the same window liquidity fell **98.5%**, while sells outran buys by roughly three to one.
+Nobody withdrew the liquidity — they could not, it was locked. Holders sold into the pool until the quote side was
+drained. The pool's dollar value collapsed through ordinary trading.
+
+So the `liquidity_drop` exit conflates two different events:
+
+- **LP removal** — the classic rug, which a lock genuinely prevents.
+- **A dump** — a sell-off that empties the quote side, which a lock does nothing about.
+
+This matters for three earlier claims in this log, all of which were too generous:
+
+1. "Zero rug exits since the gate started working" was measuring a category that is mostly not rugs.
+2. The gate's apparent success across 15 exits was weaker still than the 18 Sep entry already conceded.
+3. A liquidity lock is close to worthless as a *loss* prevention on this universe. It prevents one failure mode and
+   leaves the more common one untouched.
+
+What the exits are actually doing is catching catastrophic dumps quickly — −$48 and −$95 against position sizes near
+$100, rather than total losses. That is worth something, but it is an exit-rule result, not a safety-gate result, and
+the two were being credited to the wrong place.
+
+Action: none to the rules, again deliberately. When the memecoin model is trained, `liquidity_drop` exits must be
+split by whether price fell with liquidity (a dump) or held while liquidity vanished (a true removal), because they
+have different predictors and only the second is a safety-gate problem.
+
 **2026-09-18, 22:30 UTC. "Liquidity locked" does not mean what the number implies, and the first post-fix rug says so.**
 
 After 15 clean exits the liquidity-pull category reappeared: FOMO, entered at $67k liquidity, exited 15 minutes later
