@@ -294,3 +294,56 @@ same tokens. Recorded as a pre-registration instead — when the span passes ~10
 frozen frame, and only if 3h still dominates on data that did not inform this note does the default move.
 
 Verdict unchanged: still not shipping a signal.
+
+### 2026-09-20 (evening) — what the memecoin model is actually ranking on, and how much of an ablation is noise
+
+The walk-forward says the model ranks unseen tokens above chance. It does not say what it ranks *on*, and one
+specific answer would make the number worthless: if AGE alone carried it, the model would have learned "tokens
+the discovery feed just found tend to pump" — a fact about the feed's timing rather than about any token, which
+scores well and is worth nothing because every other participant sees it for free. `scripts/feature_ablation.py`
+settles it by measuring each group twice, dropped and alone. Both are needed: a group redundant with another
+looks useless when dropped while carrying the result by itself.
+
+It got run twice, six minutes apart, on frames of 83.6h and 83.7h. **That accident is the most useful part of
+the result**, because it measures the run-to-run noise that a single ablation table silently hides.
+
+| group | feats | delta dropped, run 1 | run 2 | alone, run 1 | run 2 |
+|---|---|---|---|---|---|
+| PRICE | 7 | +0.021 | +0.007 | 0.611 | 0.605 |
+| FLOW | 6 | **−0.030** | **−0.041** | **0.676** | **0.671** |
+| LIQUIDITY | 6 | −0.011 | **−0.026** | **0.675** | **0.672** |
+| AGE | 3 | +0.005 | **−0.009** | 0.617 | 0.605 |
+| SAFETY | 7 | +0.011 | +0.001 | 0.591 | 0.579 |
+| HOLDERS | 5 | +0.015 | +0.004 | **0.491** | **0.494** |
+
+Baselines: 0.695 (run 1), 0.701 (run 2).
+
+**A correction to how the first run was read.** On run 1 alone the obvious summary was "four of six groups
+improve the model when dropped, so the feature set is overfitting". Run 2 does not support it: only three
+improve, AGE flips sign, and PRICE's delta shrinks by two thirds. The between-run spread is about ±0.02, which is
+the same size as nearly every delta in the table. Most of this table is noise, and one run of it would have been
+written up as if it were signal.
+
+**What survives both runs:**
+
+*The AGE worry was wrong.* AGE alone scores 0.617 and 0.605 against baselines near 0.70. The model is not simply
+replaying the discovery feed's clock. (This is the second hypothesis of this kind to be rejected by measurement —
+token memorisation was the first. Both were plausible, both were wrong, and neither of the two real problems found
+so far, survivorship and a confounded horizon test, was one I predicted.)
+
+*FLOW and LIQUIDITY carry the model.* They are the only groups whose removal consistently costs AUC, and each on
+its own (~0.67) nearly reproduces the full 34-feature model. What has been learned is buy/sell imbalance and
+liquidity dynamics — not price momentum (PRICE alone ~0.61), not the safety verdict (~0.58).
+
+*Holder features are exactly chance.* HOLDERS alone: 0.491 and 0.494, twice. Five features contributing nothing,
+which is unsurprising given they are ~85% missing — holder collection began on 17 Sep and covers Solana only.
+They are carried through the pipeline as though they inform it, and they do not.
+
+**Reduced feature sets score higher, and are NOT being adopted.** FLOW+LIQUIDITY (12 features) reaches 0.715 and
+FLOW+LIQUIDITY+PRICE (19) reaches 0.727, against the 34-feature baseline's 0.701. But 0.727 − 0.701 = 0.026, only
+just outside the ±0.02 noise this same experiment measured, and picking the feature set that scores best on the
+data the result is reported on is the test-set tuning refused for the horizon. Pre-registered, same as the
+horizon: re-measure on a fresh frozen frame past ~100h, and prune only what still looks dead on data that did not
+inform this note. HOLDERS is the strongest candidate — chance in both runs — but even that waits.
+
+Verdict unchanged: still not shipping a signal.
