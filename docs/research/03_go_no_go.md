@@ -347,3 +347,47 @@ horizon: re-measure on a fresh frozen frame past ~100h, and prune only what stil
 inform this note. HOLDERS is the strongest candidate — chance in both runs — but even that waits.
 
 Verdict unchanged: still not shipping a signal.
+
+### 2026-09-20 (evening) — the liquidity_drop losses are collapses, not slow reactions
+
+The book's losses are dominated by `liquidity_drop` exits, and that one label hides two failures with opposite
+remedies. If a fine price existed between the previous snapshot and the one that fired the exit, the problem is
+sampling and it is fixable. If the pool emptied with no good price to leave at, the problem is the entry rule and
+reacting faster saves nothing. `scripts/exit_latency.py` separates them by replaying each exit against the
+token's own dense price path.
+
+Six of the fourteen `liquidity_drop` exits have a replayable path (net −$560.3 of them). The other eight could not
+be resolved to an address or held fewer than three snapshots, so this is a small and possibly unrepresentative
+slice — stated up front rather than buried.
+
+| token | P&L | snaps | held | gap before exit | move on that last leg | exit vs best price held |
+|---|---|---|---|---|---|---|
+| wifout | −73.80 | 4 | 0.33h | 10.0 min | −72.9% | −74.6% |
+| XLife | −98.37 | 5 | 0.42h | 9.9 min | −98.1% | −98.5% |
+| ZEC | −97.00 | 20 | 1.64h | 9.9 min | −100.0% | −100.0% |
+| PRISMCAT | −98.03 | 13 | 0.97h | 2.5 min | −0.5% | −99.7% |
+| MEWZ | −96.62 | 14 | 1.06h | 2.2 min | −0.9% | −1.9% |
+| ECTF | −96.49 | 75 | 6.33h | 9.2 min | −100.0% | −100.0% |
+
+**Latency is not the story.** Five of six exited more than 50% below the best price available while holding, but
+none of those had a sampling gap wider than 10 minutes. Three of them (wifout, XLife, ZEC, plus ECTF) fell between
+73% and 100% *inside a single ~10-minute gap* — there was no price to react to, because the collapse happened
+entirely between two samples. Sampling faster would not have rescued these trades; the pool was gone.
+
+**Two of them are a different failure, and neither is timing.** MEWZ exited within 1.9% of the best price it ever
+saw and still lost $96.62 — the trade never went anywhere and the entry was simply wrong. PRISMCAT is the
+interesting one: its price moved −0.5% on the final leg but the exit landed 99.7% below the best price seen, so
+the collapse happened well earlier in the hold and the position was carried all the way down before the liquidity
+trigger fired. That is a gap between the price rule and the liquidity rule, not a sampling defect.
+
+**One operational finding, unrelated to the question asked.** The median gap before these exits was 9.5 minutes
+against a nominal 5-minute cadence, and the maximum was 10.0. The collector is sampling these tokens at roughly
+half its intended rate. That does not explain the losses above, but it is worth knowing, and it was invisible
+until something forced a look at real timestamps.
+
+**Nothing is being tuned on this.** Choosing an exit threshold because it would have improved these six trades is
+fitting to the book's own history — the same error as tuning a model on its test set. The finding is recorded and
+the threshold is untouched.
+
+This supports the standing verdict rather than softening it: the entry rule selects tokens that collapse, and
+faster exits are not the missing piece.
