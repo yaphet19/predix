@@ -259,3 +259,38 @@ it is worth re-measuring rather than correcting by hand — hand-fitting a shrin
 tuning a threshold to the test set, which this project does not do.
 
 Neither finding changes the verdict: still not shipping a signal.
+
+### 2026-09-20 (later still) — the 6h horizon was never justified, and a confounded test nearly said so wrongly
+
+Every memecoin result so far used a 6-hour horizon. That number was picked at the start because the median token
+had about that much collected history, and it was never tested. An untested choice sitting under every headline
+number is the kind of thing that quietly does the work the model gets credited for, so it got measured.
+
+**The first measurement was confounded, and looked conclusive.** Running `train-memecoin` at 3h, 6h and 12h in
+sequence gave decision-level AUCs of 0.730, 0.737 and 0.735 — flat, suggesting horizon does not matter. It was an
+artifact: collection kept growing between runs, so the three saw spans of 84.8h, 63.4h and 57.0h. Different data,
+not different horizons.
+
+**Redone on one frozen frame** (3,824,070 rows, 19,788 tokens, 87.9h span; features built once, three label sets
+cut from it, identical fold edges taken from the frozen span rather than each label set's own — otherwise a
+horizon that labels fewer rows also gets different test windows, which reintroduces the same confound somewhere
+harder to see):
+
+| horizon | decisions | base | AUC | prec@10% | ret@10% | ret all |
+|---|---|---|---|---|---|---|
+| **3h** | 1,839 | 39.4% | **0.734** | **73.4%** | **+22.04%** | +6.74% |
+| 6h | 1,294 | 36.5% | 0.704 | 54.6% | +12.46% | +4.33% |
+| 12h | 1,008 | 34.7% | 0.681 | 46.5% | +2.47% | +1.49% |
+
+The flat AUC was the artifact. Cleanly measured, every metric decays monotonically as the horizon lengthens, and
+the shortest horizon dominates on all of them. The honest reading is that the model sees a few hours ahead and
+little beyond that — which is what one would expect of features built from 5-minute momentum, flow and liquidity.
+
+**The horizon is NOT being changed to 3h on the strength of this.** That would be picking a hyperparameter using
+the same data the result is reported on, which is the test-set tuning this project refuses everywhere else; the
+number would then be a selection artifact rather than a measurement. It also remains partly confounded: a longer
+horizon needs more trailing samples per token, so 12h is scored on 1,008 decisions against 3h's 1,839, and not the
+same tokens. Recorded as a pre-registration instead — when the span passes ~100h, re-run all three on a fresh
+frozen frame, and only if 3h still dominates on data that did not inform this note does the default move.
+
+Verdict unchanged: still not shipping a signal.
