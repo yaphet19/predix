@@ -499,3 +499,37 @@ dashboard, which a reader would reasonably assume was a defect.
 Not changed: the threshold, the features, or anything else about majors. The honest next step for that module is
 better features, not a lower bar — and it is not this session's priority while the memecoin evaluation is still
 being hardened.
+
+### 2026-09-20 (night) — the number the whole project exists to produce
+
+The spec's non-negotiable is a paper-trading dashboard comparing the system to a hold-BTC baseline. That
+comparison had never been examined this session, so it was worth confirming it is real rather than a stub. It is,
+and it is marked live: 141 equity marks per strategy, every 15 minutes, from 16 Sep 22:42 to now.
+
+There are two baselines, not one — hold BTC, and an equal-weight basket of the top ten — each funded with the
+same $10,000 as the system. After 98 hours:
+
+| strategy | start | now | return |
+|---|---|---|---|
+| equal-weight top 10 | $10,000 | **$11,303** | **+13.0%** |
+| hold BTC (the spec's baseline) | $10,000 | **$10,692** | **+6.9%** |
+| memecoin rules (the system) | $10,000 | **$9,710** | **−2.9%** |
+| majors (the system) | $10,000 | $10,000 | 0.0% — has never traded |
+
+**The system lost money over a period when doing nothing made 6.9%.** Against the spec's own benchmark it is
+behind by 9.8 percentage points in four days; against the equal-weight basket, by 15.9. The majors line is flat
+because it has never opened a position, for the reasons established earlier tonight — that is the gate working,
+but it also means half the system contributed nothing at all.
+
+This is the number the project exists to produce, and it is the one that matters more than any AUC on this page.
+A model that ranks unseen tokens at 0.75 and a paper book that trails a buy-and-hold by ten points are not in
+tension: the ranking is real and the entry rule it is not yet wired to is what trades. But nobody should read the
+model results as though the system were working. It is not working. It is losing, slowly, to a strategy that
+requires no code at all.
+
+Four days is a short window and a rising market flatters both baselines — BTC up 6.9% in four days is not
+typical. That cuts both ways, though: the system is short-term by construction and had the same four days to work
+with. No part of this is corrected for the market, because the comparison the spec asks for is exactly this one —
+would you have been better off doing nothing.
+
+Recorded as the headline. Nothing was changed.
