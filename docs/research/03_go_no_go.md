@@ -427,3 +427,37 @@ to act on, large enough to re-check as the dataset grows.
 
 (One methodological note for anyone reading the raw script: mean returns are meaningless on this data. A token
 priced in dust produces returns of 10^21 that swamp any average. Medians and threshold shares only.)
+
+### 2026-09-20 (night) — an attempt to bound the remaining missing data, which did not work
+
+The liquidity-floor fix restored collapses that were *recorded but filtered out*. It cannot restore collapses
+that were never recorded, and the sampling-bias note above suggests some are not: a missed pass carries double
+the chance of a large fall. `scripts/death_coverage.py` tried to bound that second hole by asking how much of a
+dying token's final hour is present in `token_snapshots`.
+
+| | snapshots in the final observed hour (12 = full) | share missing half the hour |
+|---|---|---|
+| dying tokens (no snapshot for >2h), n=250 | median **12**, mean 11.2 | 6% |
+| living tokens (seen in last 15 min), n=250 | median **7**, mean 6.8 | 18% |
+
+**This does not answer the question, for two reasons, and neither is fixable by tweaking the query.**
+
+*The metric is blind by construction to the thing it was built to find.* It measures the final **observed** hour.
+A token dies by ceasing to be returned by the feed, so its last snapshot is by definition the last moment the
+feed was still answering — the failure is instantaneous at the end of the window, and whatever happens after it
+is invisible to any query over the rows we hold. Full coverage up to `t_last` is therefore exactly what this
+metric must report whether or not a collapse follows, so the median of 12 is not evidence of anything.
+
+*The control is backwards and I cannot explain it.* Living tokens show worse coverage (7 of 12) than dying ones.
+My first guess was that recently-discovered tokens cannot have a full prior hour, but adding a 90-minute minimum
+span changed the sample not at all — twelve snapshots at five minutes already implies an hour. So the control's
+shortfall has some other cause, and until that is understood it cannot serve as a baseline for anything.
+
+Recorded as a failed measurement rather than quietly dropped, because the temptation was to report the "median 12
+of 12, coverage is fine" line and move on — which would have been a reassuring number from an instrument that
+cannot detect the problem it was pointed at. The question stands open: bounding the never-recorded collapses
+needs an external reference (a second source's view of the same pairs), not a self-comparison within data that is
+missing precisely where it matters.
+
+Span at time of writing: 95h. The pre-registered 100h re-run of the walk-forward, calibration, horizon sweep and
+ablation is still pending.
