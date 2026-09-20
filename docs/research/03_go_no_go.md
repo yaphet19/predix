@@ -6,6 +6,58 @@ trade count is now met; the 4 weeks are not, and the record so far is losing._
 
 ## Running log (updated as evidence arrives — written before we know how it ends)
 
+**2026-09-20, 08:20 UTC. VERDICT ON THE ENTRY RULE: it selects losers. The number needed was 20 post-fix trades;
+there are now 21, and they are decisive.**
+
+Post-LP-fix sample, entries after 2026-09-18 10:20, from the dense 5-minute record:
+
+| Measure | Value |
+|---|---|
+| Exits | 21 |
+| Win rate | **24%** (5 win / 16 lose) |
+| Average win | +$21.33 |
+| Average loss | −$43.93 |
+| Profit factor | **0.15** |
+| Expectancy | **−$28.39 per trade** |
+| Net | −$596 |
+
+This is not a marginal result that more data might rescue. The rule wins one trade in four, and when it wins it makes
+half what it loses when it loses. A profit factor of 0.15 means $6.67 lost for every $1 won. On roughly $100
+positions an expectancy of −$28 is **losing 28% of the stake on every trade taken**.
+
+A second, independent book run in the cloud on sparser data agrees: 7 exits, 14% win rate, profit factor 0.25,
+expectancy −$56.90. Two samples, different sampling rates, same direction.
+
+**So the rules baseline is not a floor for a model to beat — it is a hole.** That is a useful thing to have
+established in three days rather than three months, and it is exactly what a baseline is for. A model that merely
+matches this rule would lose money steadily; the bar for shipping anything is now clearly "beat doing nothing",
+not "beat the rules baseline".
+
+What the rule gets wrong is visible in the exit mix: 13 of 21 exits are ordinary 30% stops. It is not being
+ambushed by rugs; it is buying tokens that simply go down. Liquidity, age, buy/sell ratio, holder concentration and
+a verified lock describe a token that is *not an obvious scam*. They say nothing about whether it will rise. The
+gate and the entry rule were doing the same job, and only one of them was needed.
+
+No thresholds were touched to produce this number, across four days and two rule changes that were deliberately
+declined. The verdict stands on the rule as written.
+
+**2026-09-20. Measured cost of running the collector on a private repository.**
+
+The cloud collector ran unattended overnight on GitHub's own schedule — four scheduled runs, no manual triggers,
+which is the "works with the laptop off" requirement genuinely met. But comparing the two books shows what the
+single-pass-per-run limit costs:
+
+| | Cloud (private repo) | Local (continuous) |
+|---|---|---|
+| Token snapshots | 133,111 | 3,481,327 |
+| Holder snapshots | **0** | 11,930 |
+| Post-fix exits that were liquidity collapses | **5 of 7** | 3 of 21 |
+
+Two consequences worth naming. The holder tracking collects nothing in the cloud because `HELIUS_API_KEY` is not set
+as a repository secret. And with 26× sparser sampling the cloud book's losses are dominated by liquidity collapses
+rather than stops, because a collapse seen late is exited late and at a worse price. Sampling cadence is not a
+cosmetic detail; it changes which failure mode the book experiences.
+
 **2026-09-19, 02:40 UTC. Correction: most of what this system calls a "rug" is not a rug, and no liquidity lock
 could have prevented it.**
 
