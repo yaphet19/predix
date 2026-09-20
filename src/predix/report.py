@@ -303,6 +303,56 @@ against {c['brier_base_rate']:.4f} for always predicting the base rate, which is
 claims to be a probability at all.</p>"""
 
 
+CHECKED = [
+    ("The first memecoin result was +26% a trade. It was a bug.",
+     "The feature builder filtered tokens to $10,000 of liquidity <i>before</i> labelling them. Half of all tokens "
+     "that ever cross that line end below it, after falling a median of 92% &mdash; so every rug's collapse was "
+     "being deleted from the data before the model was scored on it. Fixed by labelling the whole price path and "
+     "using liquidity only to decide where a trade may open. Every return fell."),
+    ("The horizon test said horizon does not matter. That was an artefact.",
+     "Running the comparison three times in a row gave near-identical scores at 3, 6 and 12 hours. But collection "
+     "kept growing between runs, so the three saw 84.8, 63.4 and 57.0 hours of data &mdash; different data, not "
+     "different horizons. Re-run on one frozen dataset, performance decays steadily as the horizon lengthens. The "
+     "flat result was the confound."),
+    ("Most of a feature-importance table here is noise.",
+     "The same ablation run twice, six minutes apart, moved by about &plusmn;0.02 &mdash; the same size as nearly "
+     "every difference it was being read for. One group even changed sign. Two findings survived both runs: trade "
+     "flow and liquidity carry the model, and the holder-concentration features score exactly a coin flip."),
+    ("The collector was never running slowly. I misread six trades as a system fault.",
+     "A latency check found a median 9.5-minute gap before six exits against a 5-minute target, which looked like "
+     "the collector running at half speed. Measured across 618,828 gaps, the real median is 5.0 minutes &mdash; "
+     "exactly as configured. Those six sat in the slowest tenth. Acting on it would have doubled data-source load "
+     "to fix nothing."),
+    ("One measurement is reported here as having failed.",
+     "An attempt to bound how many collapses were never recorded at all returned a reassuring 'full coverage'. It "
+     "could not have returned anything else: it measures the last hour a token was <i>observed</i>, and a token "
+     "dies by disappearing from the feed. The instrument could not detect the thing it was aimed at, so the number "
+     "is not evidence. Answering it needs a second, independent data source."),
+]
+
+
+def _sec_checked() -> str:
+    """What was checked, and what checking cost.
+
+    A page that only ever publishes results teaches its reader that results here are safe to trust. This section
+    exists so the opposite is visible: several confident numbers on this page were wrong first, and are listed
+    with what was wrong and how it was caught. A reader deciding how much to believe the rest of the page has
+    more use for this than for another metric.
+    """
+    items = "".join(
+        f'<details class="q"><summary>{t}</summary><p>{b}</p></details>' for t, b in CHECKED)
+    return f"""
+<h3>What was checked, and what it cost</h3>
+<p class="lead">Five findings on this page were wrong before they were right. They are listed because a system that
+only shows its successes gives a reader no way to judge the rest, and because each of these would have looked
+entirely convincing if nobody had gone back and measured it again.</p>
+{items}
+<p class="muted">Standing rules earned the hard way, applied to everything above: never choose a setting using the
+same data the result is reported on; run any comparison twice before believing a small difference; check the
+median before calling something typical; and before reporting a reassuring number, ask whether the measurement
+could have detected the problem at all.</p>"""
+
+
 def _safety_failures() -> pd.DataFrame:
     """Group the near-identical 'liquidity is only $N' rows, which otherwise crowd out everything else."""
     return _q("""SELECT CASE WHEN reasons LIKE 'Liquidity is only%' THEN 'Liquidity too thin to trade or exit'
@@ -703,7 +753,8 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
         sec_overview=_sec_overview(reg, fng, majors, coll, since, _majors_spark_data()),
         sec_signals=_sec_signals(mjs, watch_tbl),
         sec_safety=_sec_safety(mix, fails, holders_tbl),
-        sec_model=_sec_model(mtab) + _sec_memecoin_model(mmtab) + _sec_memecoin_calibration(mmcal),
+        sec_model=_sec_model(mtab) + _sec_memecoin_model(mmtab) + _sec_memecoin_calibration(mmcal)
+                  + _sec_checked(),
         sec_guide=GUIDE))
 
 
