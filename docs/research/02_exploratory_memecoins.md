@@ -1,16 +1,16 @@
 # Exploratory research: newly discovered memecoins
 
-_Generated 2026-09-20 19:08 UTC from 22185 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
+_Generated 2026-09-20 20:12 UTC from 22673 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
 
 Outcomes are measured from the first snapshot the system took of each token. This dataset grows every day the collector runs; numbers below are early and will move. Nothing here is a trading rule yet.
 
 ## 1. What happens to a newly discovered token?
 
-| horizon   |     n | median return   | mean return   | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
-|:----------|------:|:----------------|:--------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
-| 1h        | 21756 | 0.0%            | 215340.2%     | 16.9%      | 10.4%                      | 6.0%                        | 15.5%                      | 83.8%  |
-| 6h        | 19326 | 0.0%            | 32849199.0%   | 16.7%      | 11.3%                      | 6.7%                        | 17.7%                      | 84.7%  |
-| 24h       | 17107 | 0.0%            | 5860704117.1% | 19.4%      | 14.2%                      | 9.4%                        | 20.6%                      | 85.1%  |
+| horizon   |     n | median return   | mean return         | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
+|:----------|------:|:----------------|:--------------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
+| 1h        | 22231 | 0.0%            | 4643345442978272.0% | 17.0%      | 10.4%                      | 6.0%                        | 15.5%                      | 83.8%  |
+| 6h        | 19877 | 0.0%            | 31938603.7%         | 16.8%      | 11.3%                      | 6.7%                        | 17.7%                      | 84.8%  |
+| 24h       | 17107 | 0.0%            | 5860704117.1%       | 19.4%      | 14.2%                      | 9.4%                        | 20.6%                      | 85.1%  |
 
 By chain (longest horizon available):
 
