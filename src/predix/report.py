@@ -245,6 +245,64 @@ to $10,000 of liquidity <i>before</i> labelling, and half of all tokens that eve
 falling a median of 92% &mdash; so every rug's collapse was being deleted before the model was scored on it.</p>"""
 
 
+def _memecoin_calibration() -> dict:
+    """Latest memecoin calibration run, unflattened back into bins."""
+    m = _q("""SELECT metric, value FROM model_metrics
+              WHERE module='memecoin_calibration'
+                AND computed_at >= (SELECT max(computed_at) FROM model_metrics
+                                    WHERE module='memecoin_calibration') - INTERVAL 60 SECOND""")
+    if m.empty:
+        return {}
+    v = dict(zip(m["metric"], m["value"]))
+    out = {k: v[k] for k in ("decisions", "base_rate", "brier_base_rate") if k in v}
+    for tag in ("raw", "calibrated"):
+        bins = []
+        for i in range(12):
+            if f"{tag}_bin{i}_n" not in v:
+                break
+            bins.append({k: v[f"{tag}_bin{i}_{k}"] for k in ("n", "predicted", "actual")})
+        out[tag] = {"brier": v.get(f"{tag}_brier"), "ece": v.get(f"{tag}_ece"), "bins": bins}
+    return out
+
+
+def _sec_memecoin_calibration(c: dict) -> str:
+    """Does the confidence number mean what it says, or is it only an ordering?
+
+    Worth its own block rather than a line in the model table: ranking well and being right about "65%" are
+    different claims, and only the second one can set a position size. The reliability rows are what make the
+    Guide's promise ("across many predictions marked 60%, about 60% should work out") checkable instead of
+    decorative, so they are printed as said-vs-happened rather than summarised into a single score.
+    """
+    if not c or not c.get("raw", {}).get("bins"):
+        return ""
+    raw, cal = c["raw"], c["calibrated"]
+    better = "raw" if (raw["brier"] or 9) <= (cal["brier"] or 9) else "calibrated"
+    b = (raw if better == "raw" else cal)["bins"]
+    rows = "".join(
+        f'<tr><td class="num">{int(x["n"]):,}</td><td class="num">{100 * x["predicted"]:.1f}%</td>'
+        f'<td class="num">{100 * x["actual"]:.1f}%</td>'
+        f'<td class="num {"bad" if x["actual"] - x["predicted"] < -0.03 else ""}">'
+        f'{100 * (x["actual"] - x["predicted"]):+.1f}</td></tr>' for x in b)
+    gap = b[-1]["actual"] - b[-1]["predicted"]
+    iso = ("<b>Adding isotonic calibration made this worse</b>, not better "
+           f"(Brier {cal['brier']:.4f} against {raw['brier']:.4f}), so that layer was not kept: the calibration "
+           "slice is small enough that the calibrator overfits it and compresses the very range it was meant to "
+           "correct. Reported because a step that did not help is still a result. ") if better == "raw" else ""
+    return f"""
+<h3>Is that confidence a probability, or just an ordering?</h3>
+<p class="lead">The table above says the model ranks unseen tokens better than chance. Ranking well and being right
+about &ldquo;65%&rdquo; are different claims, and only the second one can decide how much to put on a trade. This is
+the second claim, measured over {int(c['decisions']):,} decisions against a base rate of {100 * c['base_rate']:.1f}%.</p>
+<div class="scroll"><table class="t"><thead><tr><th class="num">Decisions</th><th class="num">Model said</th>
+<th class="num">Actually happened</th><th class="num">Points over/under</th></tr></thead><tbody>{rows}</tbody></table></div>
+<p class="muted">{iso}The error is not random: it grows with confidence, so the model is furthest off exactly where a
+position size would be read from it &mdash; the most confident bin says {100 * b[-1]['predicted']:.1f}% and
+{100 * b[-1]['actual']:.1f}% happens, {100 * gap:+.1f} points. It has not been corrected by hand, because fitting a
+shrink factor to {len(b)} bins would be tuning to the same data it is scored on. Brier score {(raw if better == "raw" else cal)['brier']:.4f}
+against {c['brier_base_rate']:.4f} for always predicting the base rate, which is the minimum bar for a number that
+claims to be a probability at all.</p>"""
+
+
 def _safety_failures() -> pd.DataFrame:
     """Group the near-identical 'liquidity is only $N' rows, which otherwise crowd out everything else."""
     return _q("""SELECT CASE WHEN reasons LIKE 'Liquidity is only%' THEN 'Liquidity too thin to trade or exit'
@@ -576,7 +634,7 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
     mix, watch, holders, health = _safety_mix(), _watchlist(), _holders(), _health()
     spread = _holder_spread()
     reg, fng, majors, mjs, mtab, fails = _regime(), _fng(), _majors_table(), _majors_signals(), _model_table(), _safety_failures()
-    mmtab = _memecoin_model_table()
+    mmtab, mmcal = _memecoin_model_table(), _memecoin_calibration()
     mv = _majors_verdict()
 
     mix_html = " · ".join(f'<b>{int(r["n"])}</b> {_e(r["verdict"])}' for _, r in mix.iterrows()) or "no checks yet"
@@ -645,7 +703,8 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
         sec_overview=_sec_overview(reg, fng, majors, coll, since, _majors_spark_data()),
         sec_signals=_sec_signals(mjs, watch_tbl),
         sec_safety=_sec_safety(mix, fails, holders_tbl),
-        sec_model=_sec_model(mtab) + _sec_memecoin_model(mmtab), sec_guide=GUIDE))
+        sec_model=_sec_model(mtab) + _sec_memecoin_model(mmtab) + _sec_memecoin_calibration(mmcal),
+        sec_guide=GUIDE))
 
 
 CSS = """

@@ -347,7 +347,7 @@ def _reliability(y: np.ndarray, p: np.ndarray, bins: int = 5) -> list[dict]:
             for b in range(len(edges) - 1) if (m := idx == b).sum() >= 5]
 
 
-def calibration(horizon_h: float = 6.0, model: str = "lgbm", n_folds: int = 4) -> dict:
+def calibration(horizon_h: float = 6.0, model: str = "lgbm", n_folds: int = 4, write: bool = True) -> dict:
     """Is the model's confidence a probability, or just a ranking?
 
     A position size cannot be set from a ranking. `report()` above shows the model ranks unseen tokens well above
@@ -396,6 +396,26 @@ def calibration(horizon_h: float = 6.0, model: str = "lgbm", n_folds: int = 4) -
         out[tag] = {"brier": float(brier_score_loss(y, np.clip(p, 0, 1))), "ece": float(ece), "bins": rel}
     # Brier of always predicting the base rate. Beating it is the minimum bar for a probability to be worth having.
     out["brier_base_rate"] = float(brier_score_loss(y, np.full(len(y), y.mean())))
+
+    if write:
+        # Bins are flattened one metric per cell so the report page can read them back without a second table.
+        rows = [dict(model_version=f"memecoin_{model}_cal_v1", module="memecoin_calibration", fold_end=None,
+                     metric=k, value=float(v), computed_at=datetime.utcnow())
+                for k, v in (("decisions", out["decisions"]), ("base_rate", out["base_rate"]),
+                             ("folds", out["folds"]), ("span_h", out["span_h"]),
+                             ("brier_base_rate", out["brier_base_rate"]))]
+        for tag in ("raw", "calibrated"):
+            for k in ("brier", "ece"):
+                if np.isfinite(out[tag][k]):
+                    rows.append(dict(model_version=f"memecoin_{model}_cal_v1", module="memecoin_calibration",
+                                     fold_end=None, metric=f"{tag}_{k}", value=float(out[tag][k]),
+                                     computed_at=datetime.utcnow()))
+            for i, b in enumerate(out[tag]["bins"]):
+                for k in ("n", "predicted", "actual"):
+                    rows.append(dict(model_version=f"memecoin_{model}_cal_v1", module="memecoin_calibration",
+                                     fold_end=None, metric=f"{tag}_bin{i}_{k}", value=float(b[k]),
+                                     computed_at=datetime.utcnow()))
+        db.insert_df("model_metrics", pd.DataFrame(rows))
     return out
 
 
