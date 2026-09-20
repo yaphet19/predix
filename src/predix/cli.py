@@ -6,6 +6,7 @@
   predix backfill [YYYY-MM] majors history from Binance Vision
   predix train              walk-forward evaluation + final majors model
   predix train-memecoin [H] walk-forward evaluation of the memecoin module (H = horizon in hours, default 6)
+  predix calibrate-memecoin [H]  is that model's confidence a probability, or only a ranking?
   predix daily              majors signals + paper-trading step (also runs daily inside `predix run`)
   predix research           regenerate research reports
   predix report             write data/site/index.html, a self-contained status page for any static host
@@ -62,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         from .models import memecoin_walkforward as mw
         h = float(argv[1]) if len(argv) > 1 else 6.0
         print(mw.report(mw.run(horizon_h=h)))
+        return 0
+    if cmd == "calibrate-memecoin":
+        from .models import memecoin_walkforward as mw
+        h = float(argv[1]) if len(argv) > 1 else 6.0
+        print(mw.calibration_report(mw.calibration(horizon_h=h)))
         return 0
     if cmd == "daily":
         from .collector.scheduler import majors_cycle, mark

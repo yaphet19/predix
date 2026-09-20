@@ -310,3 +310,134 @@ def report(r: dict) -> str:
     else:
         out.append("  No unseen-token score, so nothing here justifies shipping a signal.")
     return "\n".join(out)
+
+
+def _fit_calibrated(model: str, tr: pd.DataFrame, horizon_h: float, calib_frac: float = 0.3):
+    """Fit the model, then fit isotonic regression on a later, disjoint slice of the same training fold.
+
+    The calibration slice has to be data the base model never saw. Fitting isotonic on the model's own training
+    rows teaches it to undo overconfidence the model does not show there, which produces a reliability curve that
+    looks excellent and means nothing. So the training fold is cut by time: the earlier part fits the model, the
+    later part fits the calibrator, and a full horizon is embargoed between them for the same reason the outer
+    folds are embargoed — adjacent 5-minute rows share outcome windows.
+    """
+    from sklearn.isotonic import IsotonicRegression
+
+    t0, t1 = tr["collected_at"].min(), tr["collected_at"].max()
+    cut = t1 - timedelta(hours=(t1 - t0).total_seconds() / 3600 * calib_frac)
+    fit = tr[tr["collected_at"] <= cut - timedelta(hours=horizon_h)]
+    cal = tr[tr["collected_at"] > cut]
+    if len(fit) < 500 or len(cal) < 200 or cal["y"].nunique() < 2:
+        return None
+    raw = _fit(model, fit)
+    iso = IsotonicRegression(out_of_bounds="clip").fit(raw(cal[F.FEATURES].to_numpy(float)),
+                                                      cal["y"].to_numpy(float))
+    return raw, (lambda z: iso.predict(raw(z)))
+
+
+def _reliability(y: np.ndarray, p: np.ndarray, bins: int = 5) -> list[dict]:
+    """Equal-count bins, not equal-width. Predictions cluster hard, so equal-width bins leave most of them empty."""
+    if len(y) < bins * 10:
+        return []
+    edges = np.unique(np.quantile(p, np.linspace(0, 1, bins + 1)))
+    if len(edges) < 3:
+        return []
+    idx = np.clip(np.digitize(p, edges[1:-1]), 0, len(edges) - 2)
+    return [{"n": int(m.sum()), "predicted": float(p[m].mean()), "actual": float(y[m].mean())}
+            for b in range(len(edges) - 1) if (m := idx == b).sum() >= 5]
+
+
+def calibration(horizon_h: float = 6.0, model: str = "lgbm", n_folds: int = 4) -> dict:
+    """Is the model's confidence a probability, or just a ranking?
+
+    A position size cannot be set from a ranking. `report()` above shows the model ranks unseen tokens well above
+    chance, but ranking well and being right about "65%" are different claims, and only the second one can size a
+    trade. Measured at decision grain (one row per unseen token) for the same reason the headline is.
+    """
+    from sklearn.metrics import brier_score_loss
+
+    d = dataset(horizon_h)
+    if d.empty or len(d) < 2000:
+        return {"error": f"only {len(d)} labelled rows; not enough to evaluate"}
+    t0, t1 = d["collected_at"].min(), d["collected_at"].max()
+    span_h = (t1 - t0).total_seconds() / 3600
+    edges = pd.date_range(t0 + timedelta(hours=span_h / 2), t1, periods=n_folds + 1)
+    embargo = timedelta(hours=horizon_h)
+
+    rows = []
+    for i in range(n_folds):
+        lo, hi = edges[i], edges[i + 1]
+        tr = d[d["collected_at"] <= lo - embargo]
+        te = d[(d["collected_at"] > lo) & (d["collected_at"] <= hi)]
+        te = te[~te["address"].isin(set(tr["address"]))]
+        if len(tr) < 1000 or len(te) < 200:
+            continue
+        fitted = _fit_calibrated(model, tr, horizon_h)
+        if fitted is None:
+            continue
+        raw, cal = fitted
+        x = te[F.FEATURES].to_numpy(float)
+        dec = te.assign(_raw=raw(x), _cal=cal(x)).sort_values("collected_at").groupby("address", as_index=False).first()
+        if len(dec) < 50 or dec["y"].nunique() < 2:
+            continue
+        rows.append(dec)
+
+    if not rows:
+        return {"error": "no fold produced enough unseen-token decisions to calibrate"}
+    a = pd.concat(rows, ignore_index=True)
+    y = a["y"].to_numpy(float)
+    out = {"horizon_h": horizon_h, "model": model, "folds": len(rows), "decisions": len(a),
+           "base_rate": float(y.mean()), "span_h": round(span_h, 1)}
+    for tag, col in (("raw", "_raw"), ("calibrated", "_cal")):
+        p = a[col].to_numpy(float)
+        rel = _reliability(y, p)
+        # Expected calibration error: how far predicted sits from actual, weighted by how many fall in each bin.
+        ece = (sum(b["n"] * abs(b["predicted"] - b["actual"]) for b in rel) / len(a)) if rel else float("nan")
+        out[tag] = {"brier": float(brier_score_loss(y, np.clip(p, 0, 1))), "ece": float(ece), "bins": rel}
+    # Brier of always predicting the base rate. Beating it is the minimum bar for a probability to be worth having.
+    out["brier_base_rate"] = float(brier_score_loss(y, np.full(len(y), y.mean())))
+    return out
+
+
+def calibration_report(r: dict) -> str:
+    if "error" in r:
+        return f"Memecoin calibration: {r['error']}"
+    out = [f"Memecoin calibration, {r['horizon_h']:g}h horizon, {r['model']}",
+           f"  {r['decisions']:,} decisions over {r['folds']} folds, {r['span_h']}h of collection, "
+           f"base rate {r['base_rate']:.1%}",
+           "  Isotonic fitted on a later, embargoed slice of each training fold, never on the test fold.", ""]
+    out.append(f"  {'':<12} {'Brier':>7} {'cal. error':>11}")
+    out.append(f"  {'always base':<12} {r['brier_base_rate']:>7.4f} {'':>11}")
+    for tag in ("raw", "calibrated"):
+        out.append(f"  {tag:<12} {r[tag]['brier']:>7.4f} {r[tag]['ece']:>11.1%}")
+    for tag in ("raw", "calibrated"):
+        if not r[tag]["bins"]:
+            continue
+        out += ["", f"  {tag} reliability ({'says' :>8} vs {'happened':>8}, by equal-count bin)"]
+        for b in r[tag]["bins"]:
+            gap = b["actual"] - b["predicted"]
+            out.append(f"    n={b['n']:<5} says {b['predicted']:>6.1%}   happened {b['actual']:>6.1%}   "
+                       f"{gap:+.1%}")
+    raw_b, cal_b, base_b = r["raw"]["brier"], r["calibrated"]["brier"], r["brier_base_rate"]
+    out += ["", "  Brier: lower is better; beating 'always base' is the minimum bar for a number that claims to be",
+            "  a probability rather than a ranking."]
+    best = min(raw_b, cal_b)
+    if best >= base_b:
+        out.append("  Neither beats always predicting the base rate. The model ranks better than it knows, so its "
+                   "confidence cannot size a position.")
+    else:
+        out.append(f"  {'Raw' if raw_b <= cal_b else 'Calibrated'} scores best at {best:.4f} against "
+                   f"{base_b:.4f} for always predicting the base rate.")
+        if raw_b < cal_b:
+            out.append("  Isotonic made it WORSE, so do not add that layer: the calibration slice is small enough "
+                       "that the calibrator overfits it and compresses the range it was meant to correct.")
+    # The top bin is the one a position size would be read off, so it gets called out whatever the averages say.
+    top = (r["raw"] if raw_b <= cal_b else r["calibrated"])["bins"]
+    if top:
+        b = top[-1]
+        gap = b["actual"] - b["predicted"]
+        if gap < -0.03:
+            out.append(f"  The most confident bin still overstates: says {b['predicted']:.1%}, happens "
+                       f"{b['actual']:.1%} ({gap:+.1%} over {b['n']} decisions). Size off the actual, not the "
+                       "stated number.")
+    return "\n".join(out)

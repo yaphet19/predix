@@ -218,3 +218,44 @@ but because 188 decisions over 58 hours is one market regime, and the two larges
 invisible until someone went looking for them. The rules baseline stays the published thing. Re-run
 `predix train-memecoin` when there are weeks of collection rather than days, and treat a result that looks this
 good as a bug report until it survives that.
+
+### 2026-09-20 (later) — is the memecoin model's confidence a probability, or only a ranking?
+
+The walk-forward says the model ranks unseen tokens well above chance. Ranking well and being right about "65%"
+are different claims, and only the second can size a position — the Guide on the dashboard promises a confidence
+number that is *checkable*, so it had to be checked. `predix calibrate-memecoin` does it, at decision grain, with
+isotonic fitted on a later embargoed slice of each training fold and never on the test fold.
+
+1,986 decisions over 4 folds, base rate 34.4%:
+
+| | Brier | calibration error |
+|---|---|---|
+| always predict the base rate | 0.2256 | — |
+| **raw model** | **0.1904** | **3.9%** |
+| isotonic-calibrated | 0.2017 | 4.8% |
+
+**Two findings, one of them the opposite of what the calibration step was added to do.**
+
+*Isotonic made it worse.* Brier rose from 0.1904 to 0.2017 and calibration error from 3.9% to 4.8%. The
+calibration slice is small enough that the calibrator overfits it, and it compresses exactly the range it was
+meant to correct: the raw model spans 3.4%–67.3%, the calibrated one only 8.1%–56.7%. So the calibration layer
+does not get added. The raw probabilities are already the better ones, and they beat always predicting the base
+rate, which is the minimum bar for a number claiming to be a probability at all.
+
+*The most confident bin overstates by 9 points.* Raw reliability, equal-count bins:
+
+| n | says | happened | gap |
+|---|---|---|---|
+| 395 | 3.4% | 5.6% | +2.2% |
+| 399 | 23.0% | 22.3% | −0.7% |
+| 398 | 39.9% | 36.7% | −3.2% |
+| 396 | 53.5% | 49.0% | −4.5% |
+| 398 | **67.3%** | **58.3%** | **−9.0%** |
+
+The error is not random: it grows monotonically with confidence, so the model is most wrong exactly where a
+position size would be read off it. Anything that eventually sizes from this must size off the observed column,
+not the stated one. That is also the shape one expects from too little data rather than from a broken model, so
+it is worth re-measuring rather than correcting by hand — hand-fitting a shrink factor to five bins would be
+tuning a threshold to the test set, which this project does not do.
+
+Neither finding changes the verdict: still not shipping a signal.
