@@ -34,3 +34,52 @@ def test_features_unchanged_by_future_rows(tmp_path, monkeypatch):
     pd.testing.assert_frame_equal(before, after)
     assert before.index.max() <= pd.Timestamp(as_of)
     assert len(before) > 200 and before[majors.FEATURES].notna().mean().mean() > 0.5
+
+
+def _snaps(addr, start, n, price, liq, seed):
+    rng = np.random.default_rng(seed)
+    ts = pd.date_range(start, periods=n, freq="5min")
+    px = price * np.cumprod(1 + rng.normal(0, 0.02, n))
+    return pd.DataFrame(dict(
+        chain="solana", address=addr, collected_at=ts, price_usd=px, liquidity_usd=float(liq), fdv=px * 1e6,
+        vol_24h=20000.0, vol_1h=1000.0, buys_1h=10, sells_1h=8, buys_24h=200, sells_24h=190,
+        chg_5m=0.0, chg_1h=0.0, chg_6h=0.0, chg_24h=0.0, boosted=False, dex="raydium", pair=addr + "p"))
+
+
+def _token(addr):
+    return pd.DataFrame([dict(
+        chain="solana", address=addr, symbol=addr, name=addr, first_seen_at=pd.Timestamp("2024-01-01"),
+        first_source="dexscreener", pair_created_at=pd.Timestamp("2024-01-01"), first_liquidity_usd=50_000.0)])
+
+
+def _safety(verdict, score, checked_at, facts):
+    return pd.DataFrame([dict(chain="solana", address="AAA", symbol="AAA", verdict=verdict, score=score,
+                              reasons="", facts=facts, checked_at=pd.Timestamp(checked_at))])
+
+
+def test_memecoin_features_unchanged_by_future_rows(tmp_path, monkeypatch):
+    """Same rule for the memecoin module: build(as_of) must not move when later snapshots arrive.
+
+    Worth its own case because this module's features are built with rolling windows and merge_asof joins to
+    safety and holder tables, and an as-of join is easy to get subtly forward-looking.
+    """
+    from predix.features import memecoin
+
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    for addr, seed in (("AAA", 3), ("BBB", 4)):
+        db.insert_df("tokens", _token(addr))
+        db.insert_df("token_snapshots", _snaps(addr, "2024-01-01", 300, 1.0, 50_000, seed))
+    db.insert_df("safety_checks", _safety("PASS", 80.0, "2024-01-01 02:00",
+                                          '{"top10_pct": 20.0, "top1_pct": 5.0, "lp_locked_pct": 90.0}'))
+
+    as_of = datetime(2024, 1, 1, 12, 0)
+    before = memecoin.build(as_of)
+    assert len(before) > 100 and before["collected_at"].max() <= pd.Timestamp(as_of)
+
+    # A wild future: prices 10x, the safety verdict flips to FAIL, a holder snapshot appears.
+    for addr, seed in (("AAA", 11), ("BBB", 12)):
+        db.insert_df("token_snapshots", _snaps(addr, "2024-01-02", 300, 10.0, 500_000, seed))
+    db.insert_df("safety_checks", _safety("FAIL", 5.0, "2024-01-02",
+                                          '{"top10_pct": 99.0, "top1_pct": 90.0, "lp_locked_pct": 0.0}'))
+
+    pd.testing.assert_frame_equal(before, memecoin.build(as_of))

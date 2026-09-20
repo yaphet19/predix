@@ -158,3 +158,63 @@ losers, and that belongs in this report as a result, not as a bug to fix.
 3. At least the minimum closed-trade counts above, and no safety-verdict flip on a token the system had marked WATCH.
 
 Until all three hold, the answer is no, and the dashboard says so.
+
+### 2026-09-20 — the memecoin model's first honest number, and the filter that faked the first one
+
+Built the memecoin feature set and a walk-forward evaluation. The first result was **AUC 0.75 and +26% per
+6-hour trade at 81% precision**. That is not a believable memecoin result, so it got taken apart before it got
+written down. Three things were wrong, in increasing order of seriousness.
+
+**1. The linear model was dying silently, not losing.** `logit` reported "no evaluable folds" on every fold.
+Cause: `lp_bonding_curve_pct` did not exist before 18 Sep, so it is entirely missing inside the early training
+windows; `nanmedian` of an all-NaN column is NaN, which propagates through the scaler and makes the fit raise.
+Fixed by imputing a fully-absent training column to zero. Worth noting because "no evaluable folds" reads like a
+data verdict and was actually a bug.
+
+**2. I guessed the wrong cause of the high AUC, and the measurement said so.** My hypothesis was that the model
+was memorising individual tokens: the address is excluded from the features, but liquidity, FDV/liquidity, age
+and holder concentration barely move over hours and together fingerprint a token, and 66% of test rows belonged
+to a token that was also in training. Scoring unseen tokens separately should then have *lowered* the AUC. It
+raised it (0.746 → 0.814). The hypothesis was wrong. The split is kept anyway — it is the right thing to
+measure, and `report()` now prints both columns — but it was not the explanation.
+
+**3. The real cause: the liquidity floor was deleting every rug before labelling.** `features/memecoin.py`
+filtered snapshots to `liquidity_usd >= $10,000` and *then* labelled the survivors. Measured consequence:
+
+| | |
+|---|---|
+| tokens that ever crossed the $10k floor | 3,379 |
+| ...whose last observation is below it (liquidity collapsed) | **1,680 (50%)** |
+| median price move after the last above-floor sample | **−91.8%** |
+| share of those that fell more than 50% | 67% |
+
+So half of all tradeable tokens ended by collapsing, and every one of those collapses was filtered out of the
+price series the barrier window was watching. The model was scored on survivors only — the textbook
+survivorship bias that `docs/02_RESEARCH_DESIGN.md` forbids, built in by a filter that looked like a sensible
+tradeability rule. Fixed: features and labels now run over the full price path, and the liquidity floor only
+marks which rows are eligible *entries*. Labelled tokens went 1,428 → 2,694 and every return fell.
+
+**What is left after the fix.** Two hypotheses were tested and rejected rather than assumed: the nominal 6-hour
+window really is ~6 hours of wall clock (median 6.08h, 12% run over 9h), so row-lags are not secretly longer
+horizons; and the nulls behave (labels shuffled in training collapse to AUC 0.457 and +1.0% per trade, random
+picks return +3.4% against the model's +14.1%, and the best 5 trades are only 9% of total return, so it is not
+one lucky token).
+
+| scoring | AUC | base | prec@10% | ret all | ret@10% |
+|---|---|---|---|---|---|
+| lgbm, every test row | 0.734 | 26.5% | 47.9% | −1.30% | +0.66% |
+| lgbm, unseen tokens only | 0.791 | 20.9% | 46.8% | −0.80% | +3.01% |
+| **lgbm, one decision per unseen token** | **0.747** | 35.1% | 64.9% | +3.60% | **+15.09%** |
+| logit, one decision per unseen token | 0.490 | 35.1% | 37.7% | +3.60% | −0.61% |
+
+The bottom two rows are the only ones that describe what the system would actually do: the book enters a token
+once, at the first moment it qualifies, so a token's ~200 rows in a test window are one call repeated, not 200
+independent observations. Counting rows overstates the evidence by roughly two orders of magnitude. The real
+sample is **1,882 decisions, of which 188 taken**. The linear model has no decision-level edge at all (AUC
+0.490); only the gradient-boosted one does.
+
+**Verdict: do not ship a signal from this.** Not because the number is bad — it survived every check above —
+but because 188 decisions over 58 hours is one market regime, and the two largest errors found today were both
+invisible until someone went looking for them. The rules baseline stays the published thing. Re-run
+`predix train-memecoin` when there are weeks of collection rather than days, and treat a result that looks this
+good as a bug report until it survives that.
