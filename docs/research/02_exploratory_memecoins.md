@@ -1,6 +1,6 @@
 # Exploratory research: newly discovered memecoins
 
-_Generated 2026-09-20 21:18 UTC from 23251 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
+_Generated 2026-09-20 22:23 UTC from 23601 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
 
 Outcomes are measured from the first snapshot the system took of each token. This dataset grows every day the collector runs; numbers below are early and will move. Nothing here is a trading rule yet.
 
@@ -8,8 +8,8 @@ Outcomes are measured from the first snapshot the system took of each token. Thi
 
 | horizon   |     n | median return   | mean return         | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
 |:----------|------:|:----------------|:--------------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
-| 1h        | 22704 | 0.0%            | 4546654849828392.0% | 17.0%      | 10.4%                      | 6.0%                        | 15.5%                      | 83.9%  |
-| 6h        | 20421 | 0.0%            | 31087783.7%         | 16.8%      | 11.3%                      | 6.6%                        | 17.6%                      | 84.9%  |
+| 1h        | 23253 | 0.0%            | 4439308979958041.5% | 16.9%      | 10.4%                      | 6.0%                        | 15.5%                      | 83.9%  |
+| 6h        | 20877 | 0.0%            | 30408761.6%         | 16.8%      | 11.2%                      | 6.6%                        | 17.5%                      | 85.0%  |
 | 24h       | 17129 | 0.0%            | 5853176795.5%       | 19.4%      | 14.2%                      | 9.4%                        | 20.6%                      | 85.1%  |
 
 By chain (longest horizon available):

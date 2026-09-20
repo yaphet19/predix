@@ -461,3 +461,41 @@ missing precisely where it matters.
 
 Span at time of writing: 95h. The pre-registered 100h re-run of the walk-forward, calibration, horizon sweep and
 ablation is still pending.
+
+### 2026-09-20 (night) — the majors module has never taken a trade, and that is the system working
+
+The memecoin side has absorbed this whole session. The majors module was left running and unexamined, which is
+exactly how a quietly broken component survives. Checked now.
+
+**It has taken zero trades.** 39 paper trades exist, all memecoin. Majors has produced 75 WATCH and 15 AVOID
+signals and not one BUY-CANDIDATE, ever.
+
+The reason is not a bug, a stalled feed or a crashed job — majors OHLCV is current, 32,502 bars per symbol
+through 20 Sep, and the daily cycle is running. The reason is the gate:
+
+| | |
+|---|---|
+| BUY-CANDIDATE threshold (`confidence_buy_min.majors`) | 0.58 |
+| highest majors confidence ever produced | **0.382** |
+| lowest | 0.359 |
+| distinct confidence values across 90 signals | **7** |
+| pooled base rate of the event being predicted | **0.3816** |
+
+The model emits the base rate, for everything, to three decimal places. A 0.023 spread across ninety signals and
+every symbol in the universe is not a model expressing weak views; it is a constant function with rounding. And
+the walk-forward agrees: pooled AUC 0.480 for gradient boosting, 0.469 for the logistic model, 0.464 for the
+rules baseline — all three below 0.500, all three worse than a coin flip.
+
+So the module is doing the only correct thing available to it. It has no edge, it knows it has no edge, its
+confidence sits at the base rate, and the threshold refuses to trade on that. **A dormant module here is the
+safety property working, not a failure to investigate.** It would be trivial — and wrong — to "fix" this by
+lowering `confidence_buy_min` until trades appeared; that would manufacture activity from a model that has
+demonstrably nothing to say, and the paper book would then start losing money in a second module for the same
+reason the first one does.
+
+Recorded because the alternative was leaving "majors has never traded" as an unexplained silence on the
+dashboard, which a reader would reasonably assume was a defect.
+
+Not changed: the threshold, the features, or anything else about majors. The honest next step for that module is
+better features, not a lower bar — and it is not this session's priority while the memecoin evaluation is still
+being hardened.
