@@ -391,3 +391,39 @@ the threshold is untouched.
 
 This supports the standing verdict rather than softening it: the entry rule selects tokens that collapse, and
 faster exits are not the missing piece.
+
+### 2026-09-20 (night) — correcting my own cadence claim, and a small real bias in the missing samples
+
+The exit-latency note above ended with an incidental claim: median gap before those exits was 9.5 minutes
+against a 5-minute cadence, so "the collector is sampling these tokens at about half its intended rate". That
+claim was **wrong**, and it was wrong in the way this log keeps catching — generalising from six observations
+that were not a random six.
+
+Measured properly, over 618,828 inter-snapshot gaps across 9,967 tokens in the last 12 hours:
+
+| bucket | p10 | p25 | median | p75 | p90 | target |
+|---|---|---|---|---|---|---|
+| young (≤72h old) | 5.0 | 5.0 | **5.0** | 5.0 | 10.0 | 5 min |
+| old (>72h) | 60.0 | 60.0 | **60.0** | 60.0 | 60.0 | 60 min |
+
+The collector hits its configured cadence exactly, at both tiers. The six exits I measured sat in the p90 tail,
+and I read a tail as a central tendency. Nothing needed fixing, and had the "fix" been applied — shortening the
+cadence config — it would have increased API load for no reason, chasing a problem that did not exist.
+
+**There is a smaller real effect underneath it, though.** 13.5% of passes are missed (a gap over 6 minutes),
+and those missed passes are not independent of what the price is doing:
+
+| | share of intervals with a >20% price fall |
+|---|---|
+| after a normal gap (≤6 min) | 0.3% |
+| after a missed pass (>6 min) | **0.6%** |
+
+Twice the rate. Both numbers are small, so this is nowhere near large enough to explain the book's losses — the
+collapses in the latency note were real, not artefacts of missing data. But the direction matters: samples go
+missing slightly more often precisely when a token is falling, which is consistent with the feed dropping pairs
+as they die. That is missing-not-at-random, the kind that biases labels toward survivors, and it is the same
+family of problem as the liquidity-floor survivorship bug found this morning. Recorded for the record; too small
+to act on, large enough to re-check as the dataset grows.
+
+(One methodological note for anyone reading the raw script: mean returns are meaningless on this data. A token
+priced in dust produces returns of 10^21 that swamp any average. Medians and threshold shares only.)
