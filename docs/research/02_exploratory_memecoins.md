@@ -1,6 +1,6 @@
 # Exploratory research: newly discovered memecoins
 
-_Generated 2026-09-20 14:46 UTC from 20207 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
+_Generated 2026-09-20 15:52 UTC from 20704 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
 
 Outcomes are measured from the first snapshot the system took of each token. This dataset grows every day the collector runs; numbers below are early and will move. Nothing here is a trading rule yet.
 
@@ -8,8 +8,8 @@ Outcomes are measured from the first snapshot the system took of each token. Thi
 
 | horizon   |     n | median return   | mean return   | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
 |:----------|------:|:----------------|:--------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
-| 1h        | 19658 | 0.0%            | 191632.0%     | 16.9%      | 10.5%                      | 6.0%                        | 15.6%                      | 83.4%  |
-| 6h        | 17522 | 0.0%            | 36230538.5%   | 16.7%      | 11.5%                      | 6.7%                        | 18.0%                      | 84.2%  |
+| 1h        | 20276 | 0.0%            | 185791.3%     | 16.9%      | 10.5%                      | 6.0%                        | 15.5%                      | 83.6%  |
+| 6h        | 18008 | 0.0%            | 35252789.5%   | 16.7%      | 11.5%                      | 6.7%                        | 17.8%                      | 84.3%  |
 | 24h       | 17009 | 0.0%            | 5894471424.4% | 19.4%      | 14.2%                      | 9.4%                        | 20.5%                      | 85.3%  |
 
 By chain (longest horizon available):
@@ -60,7 +60,7 @@ By chain (longest horizon available):
 |:---------|-----:|:-----------------|:------------------------|:------------------------|:--------------|-------------:|
 | Q1       | 4227 | -0.4%            | 13.7%                   | 21.3%                   | 96.6%         |        0.006 |
 | Q2       | 4227 | 0.0%             | 11.8%                   | 17.1%                   | 93.8%         |        0.034 |
-| Q3       | 4226 | 0.0%             | 15.0%                   | 19.7%                   | 84.6%         |        0.059 |
+| Q3       | 4227 | 0.0%             | 15.0%                   | 19.7%                   | 84.6%         |        0.059 |
 | Q4       | 4227 | 0.0%             | 16.5%                   | 24.5%                   | 66.4%         |      634.851 |
 
 ## 7. Liquidity / fully-diluted value at discovery (24h)
