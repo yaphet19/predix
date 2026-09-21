@@ -323,6 +323,11 @@ CHECKED = [
      "the collector running at half speed. Measured across 618,828 gaps, the real median is 5.0 minutes &mdash; "
      "exactly as configured. Those six sat in the slowest tenth. Acting on it would have doubled data-source load "
      "to fix nothing."),
+    ("A claim about the confidence numbers was half wrong, and only the half survives.",
+     "It was reported that the model's error grows steadily with confidence &mdash; that it is most overconfident "
+     "exactly where a position size would be read from it. Re-measured on a larger dataset, the overall "
+     "overconfidence is real and the direction holds, but the steady growth does not: the largest gap now sits in "
+     "a middle band, not the top one. The tidy version of the finding was the part that did not reproduce."),
     ("One measurement is reported here as having failed.",
      "An attempt to bound how many collapses were never recorded at all returned a reassuring 'full coverage'. It "
      "could not have returned anything else: it measures the last hour a token was <i>observed</i>, and a token "

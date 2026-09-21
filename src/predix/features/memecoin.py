@@ -26,8 +26,15 @@ FLOW = ["buy_sell_1h", "buy_sell_24h", "txns_1h", "txns_per_min", "vol_usd_1h", 
 LIQUIDITY = ["liq_usd", "log_liq", "liq_chg_1h", "liq_chg_15m", "fdv_over_liq", "round_trip_cost"]
 AGE = ["age_h", "snapshots_seen", "log_age_h"]
 SAFETY = ["safety_score", "safety_pass", "top10_pct", "top1_pct", "lp_locked_pct", "lp_bonding_curve_pct", "is_boosted"]
+# Retired 21 Sep after a pre-registered re-test. Holder features score exactly chance on their own - 0.491,
+# 0.494, 0.505, 0.505 across four measurements on two different frames and two random seeds - and dropping them
+# moves the model by -0.001 and +0.003, which is nothing. They are ~85% missing (collection began 17 Sep, Solana
+# only), so this says the coverage is too thin to carry information, not that holder concentration is
+# uninformative in principle. The columns are still COLLECTED and still built below; they are simply not fed to
+# the model. Put them back in FEATURES if coverage ever improves, and re-run scripts/feature_ablation.py twice
+# before believing any difference it shows.
 HOLDERS = ["h_top1", "h_top10", "h_pool_pct", "h_wallets_gt_1pct", "h_top10_chg_1h"]
-FEATURES = PRICE + FLOW + LIQUIDITY + AGE + SAFETY + HOLDERS
+FEATURES = PRICE + FLOW + LIQUIDITY + AGE + SAFETY
 
 # The book will not enter a pool thinner than this, so it decides which rows are eligible *entries* — and nothing
 # else. It is deliberately NOT a filter on the price history.

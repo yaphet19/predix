@@ -533,3 +533,76 @@ with. No part of this is corrected for the market, because the comparison the sp
 would you have been better off doing nothing.
 
 Recorded as the headline. Nothing was changed.
+
+### 2026-09-21 — the pre-registered 100-hour re-test
+
+Four findings from the first 60–90 hours were recorded with a note that each would be re-measured past 100 hours
+on data that had not informed it. This is that test. Everything ran off one frozen frame — 4,443,838 rows,
+25,184 tokens, 99.7h — because a dataset growing mid-run is what manufactured a false result the first time.
+
+**A limitation of my own design, first.** The new frame *contains* the old one: 99.7h against 88h, so roughly
+88% of it is the same data. This is a weaker confirmation than "pre-registered re-test" implies, and calling it
+out-of-sample would overstate it. Only about twelve hours are genuinely new. Where a result below is acted on,
+the justification is effect size far above the measured noise floor, not independence.
+
+#### 1. Horizon ordering — HELD, and the 12h case got worse
+
+| horizon | AUC (88h) | AUC (99.7h) | decisions | prec@10% | ret@10% |
+|---|---|---|---|---|---|
+| **3h** | 0.734 | **0.740** | 2,176 | 71.6% | **+20.51%** |
+| 6h | 0.704 | 0.702 | 1,644 | 59.7% | +10.59% |
+| 12h | 0.681 | **0.635** | 1,009 | 42.6% | **−1.66%** |
+
+Monotonic on both frames, and 12h degraded further — its top-decile return is now negative, meaning the longest
+horizon's most confident picks lose money after costs.
+
+**The default moves from 6h to 3h.** The pre-registered criterion was met, and the 3h-to-12h gap of 0.105 is five
+times the ±0.02 noise floor measured for this pipeline — large enough to act on despite the frame overlap above.
+Recorded here rather than presented as a tuning choice: this is a setting changed against a criterion written
+before the data existed, which is the only circumstance in which this project changes one.
+
+#### 2. Calibration — the useful half held, the tidy half did not
+
+| | 88h | 99.7h |
+|---|---|---|
+| always predict base rate | 0.2256 | 0.2323 |
+| **raw model** | **0.1904** | **0.2042** |
+| isotonic | 0.2017 | 0.2135 |
+
+The ordering reproduced exactly: raw beats isotonic, and both the "don't add a calibration layer" and "the raw
+probabilities clear the minimum bar" conclusions stand.
+
+**But one claim is retracted.** I wrote that the error "grows monotonically with confidence, so the model is most
+wrong exactly where a position size would be read off it". It does not reproduce. The new reliability bins say
+9.4→10.3 (+1.0), 32.1→26.7 (−5.4), 44.1→36.6 (−7.6), 51.9→50.5 (−1.5), 63.6→59.3 (−4.3). The model is
+overconfident in the middle and mildly so at the top; the largest gap is now a middle band. General
+overconfidence is real, monotonicity was pattern-matching on five noisy points. Added to the dashboard's
+retractions list.
+
+#### 3. Ablation — HOLDERS is definitively dead, and six features beat thirty-four
+
+Two seeds, per the rule that deltas under ~0.03 are noise:
+
+| group | delta (seed 0) | delta (seed 7) | alone (0) | alone (7) |
+|---|---|---|---|---|
+| PRICE | +0.017 | +0.012 | 0.618 | 0.618 |
+| FLOW | −0.024 | −0.035 | 0.670 | 0.669 |
+| **LIQUIDITY** | **−0.038** | **−0.038** | **0.712** | **0.715** |
+| AGE | −0.004 | +0.006 | 0.617 | 0.626 |
+| SAFETY | +0.009 | +0.009 | 0.604 | 0.602 |
+| **HOLDERS** | −0.001 | +0.003 | **0.505** | **0.505** |
+
+*HOLDERS is chance, for the fourth time* — 0.491, 0.494, 0.505, 0.505 across two frames and two seeds — and
+removing it moves nothing. The pre-registration said prune if both runs agree. They agree. **Removed from
+`FEATURES`.** The data is still collected and still built; it is simply not fed to the model, because ~85%
+missing coverage is too thin to carry information. That is a statement about coverage, not about whether holder
+concentration matters.
+
+*LIQUIDITY alone scores 0.712 and 0.715 — higher than all 34 features together (0.702, 0.706).* Six features beat
+thirty-four, on both seeds. Unlike the noisy deltas last time, this one is consistent and outside the noise
+floor. It says the feature set is carrying dead weight beyond HOLDERS. Not acted on yet: a six-feature model is a
+different model, and choosing it off this frame would be the selection error this log keeps catching. Pre-
+registered for the next re-test.
+
+**Verdict unchanged: still not shipping a signal.** The model ranks better than chance and the ranking survived
+re-testing, but the system as it trades is still losing to doing nothing by 9.8 points.

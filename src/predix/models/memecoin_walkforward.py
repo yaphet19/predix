@@ -83,7 +83,17 @@ def label_series(price: np.ndarray, horizon: int, up_pct: float, down_pct: float
     return out
 
 
-def dataset(horizon_h: float = 6.0, up_pct: float | None = None, down_pct: float | None = None) -> pd.DataFrame:
+DEFAULT_HORIZON_H = 3.0
+"""Changed from 6h on 21 Sep, on the pre-registered re-test rather than on the data that first suggested it.
+
+Decision-level AUC on unseen tokens, two frames: 3h 0.734 then 0.740; 6h 0.704 then 0.702; 12h 0.681 then 0.635,
+whose top-decile return is now negative. The ordering is monotonic on both frames and the 3h-to-12h gap is about
+0.105, five times the +/-0.02 noise floor measured for this pipeline - which is why it is acted on despite the
+two frames overlapping by roughly 88% (see the go/no-go log; the re-test was weaker than intended).
+"""
+
+
+def dataset(horizon_h: float = DEFAULT_HORIZON_H, up_pct: float | None = None, down_pct: float | None = None) -> pd.DataFrame:
     """Features joined to the outcome of a trade opened at the next snapshot."""
     cfg = settings()["labels"]["memecoin"]
     up = cfg["up_pct"] if up_pct is None else up_pct
@@ -164,7 +174,7 @@ def _decisions(te: pd.DataFrame, p: np.ndarray, k: float = 0.1) -> dict:
             "ret_all": float(f["ret"].mean()), "ret_topk": float(top["ret"].mean())}
 
 
-def run(horizon_h: float = 6.0, models: tuple[str, ...] = ("logit", "lgbm"),
+def run(horizon_h: float = DEFAULT_HORIZON_H, models: tuple[str, ...] = ("logit", "lgbm"),
         n_folds: int = 4, write: bool = True) -> dict:
     """Expanding-window walk-forward over the collected span, embargoed by one horizon."""
     d = dataset(horizon_h)
@@ -347,7 +357,7 @@ def _reliability(y: np.ndarray, p: np.ndarray, bins: int = 5) -> list[dict]:
             for b in range(len(edges) - 1) if (m := idx == b).sum() >= 5]
 
 
-def calibration(horizon_h: float = 6.0, model: str = "lgbm", n_folds: int = 4, write: bool = True) -> dict:
+def calibration(horizon_h: float = DEFAULT_HORIZON_H, model: str = "lgbm", n_folds: int = 4, write: bool = True) -> dict:
     """Is the model's confidence a probability, or just a ranking?
 
     A position size cannot be set from a ranking. `report()` above shows the model ranks unseen tokens well above
