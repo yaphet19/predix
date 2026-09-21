@@ -1,6 +1,6 @@
 # Exploratory research: newly discovered memecoins
 
-_Generated 2026-09-21 01:38 UTC from 25077 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
+_Generated 2026-09-21 02:47 UTC from 25463 tokens discovered since 2026-09-16 21:52 UTC across base, ethereum, solana. Includes every token discovered, dead or alive (no survivorship filter)._
 
 Outcomes are measured from the first snapshot the system took of each token. This dataset grows every day the collector runs; numbers below are early and will move. Nothing here is a trading rule yet.
 
@@ -8,15 +8,15 @@ Outcomes are measured from the first snapshot the system took of each token. Thi
 
 | horizon   |     n | median return   | mean return         | share up   | share +50% at some point   | share +100% at some point   | share -50% at some point   | dead   |
 |:----------|------:|:----------------|:--------------------|:-----------|:---------------------------|:----------------------------|:---------------------------|:-------|
-| 1h        | 24691 | 0.0%            | 4180764315376629.5% | 16.8%      | 10.2%                      | 5.9%                        | 15.4%                      | 84.0%  |
-| 6h        | 22431 | 0.0%            | 4601990653146898.0% | 16.8%      | 11.2%                      | 6.6%                        | 17.5%                      | 85.1%  |
+| 1h        | 25156 | 0.0%            | 4103484326242819.0% | 16.9%      | 10.2%                      | 5.9%                        | 15.4%                      | 84.0%  |
+| 6h        | 22974 | 0.0%            | 4493220699099902.5% | 16.7%      | 11.2%                      | 6.6%                        | 17.6%                      | 85.2%  |
 | 24h       | 17225 | 0.0%            | 5820555410.5%       | 19.4%      | 14.2%                      | 9.4%                        | 20.7%                      | 84.9%  |
 
 By chain (longest horizon available):
 
 | chain    |     n | median ret 24h   | share +50%   | share -50%   | dead   |
 |:---------|------:|:-----------------|:-------------|:-------------|:-------|
-| base     |  3174 | 0.0%             | 25.9%        | 25.5%        | 41.2%  |
+| base     |  3174 | 0.0%             | 25.9%        | 25.5%        | 41.3%  |
 | ethereum |   534 | -0.5%            | 27.2%        | 36.5%        | 77.7%  |
 | solana   | 13517 | 0.0%             | 10.9%        | 19.0%        | 95.5%  |
 
@@ -51,7 +51,7 @@ By chain (longest horizon available):
 |:---------|-----:|:-----------------|:------------------------|:------------------------|:--------------|----------------:|
 | Q1       | 4307 | 0.0%             | 3.7%                    | 11.3%                   | 91.4%         |           0.812 |
 | Q2       | 4306 | -0.8%            | 11.4%                   | 27.7%                   | 88.9%         |           1.245 |
-| Q3       | 4306 | 0.0%             | 16.1%                   | 11.2%                   | 80.8%         |           1.896 |
+| Q3       | 4306 | 0.0%             | 16.1%                   | 11.2%                   | 80.9%         |           1.896 |
 | Q4       | 4306 | -2.3%            | 25.7%                   | 32.6%                   | 78.5%         |           5.604 |
 
 ## 6. Token age at discovery, quartiles in hours (24h)
@@ -69,7 +69,7 @@ Low = tiny real money behind a big headline market cap.
 
 | bucket   |    n | median ret 24h   | share +50% within 24h   | share -50% within 24h   | dead by 24h   |   avg liq_to_fdv |
 |:---------|-----:|:-----------------|:------------------------|:------------------------|:--------------|-----------------:|
-| Q1       | 4203 | 0.0%             | 6.1%                    | 15.2%                   | 98.0%         |            0     |
+| Q1       | 4203 | 0.0%             | 6.1%                    | 15.2%                   | 98.1%         |            0     |
 | Q2       | 4203 | 0.0%             | 6.1%                    | 15.0%                   | 99.3%         |            0     |
 | Q3       | 4203 | 0.0%             | 8.0%                    | 15.5%                   | 91.0%         |            0.007 |
 | Q4       | 4203 | 0.0%             | 33.7%                   | 39.2%                   | 49.9%         |          121.561 |
