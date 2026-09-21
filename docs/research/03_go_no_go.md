@@ -606,3 +606,41 @@ registered for the next re-test.
 
 **Verdict unchanged: still not shipping a signal.** The model ranks better than chance and the ranking survived
 re-testing, but the system as it trades is still losing to doing nothing by 9.8 points.
+
+### 2026-09-21 — verifying the changed defaults, and a third reading of the calibration curve
+
+The horizon default moved to 3h and five features were pruned. Both were justified, but neither had been run
+through the actual CLI path afterwards, and a sweep script agreeing with itself proves nothing. `predix
+train-memecoin` and `predix calibrate-memecoin` at the new defaults:
+
+| | sweep (99.7h frame) | CLI at new defaults (94.8h labelled) |
+|---|---|---|
+| decision-level AUC | 0.740 | **0.748** |
+| precision @10% | 71.6% | 78.8% |
+| return @10% | +20.51% | +24.33% |
+| decisions | 2,176 | 2,404 |
+
+The two agree within the ±0.02 noise floor on AUC. The span differs because `dataset()` drops rows whose labels
+cannot be completed, so the labelled window ends a horizon before the last snapshot. **No discrepancy to chase**
+— which was the thing worth checking, since two code paths computing the same quantity differently would have
+invalidated everything above.
+
+Calibration reproduced its main result a third time: raw 0.2067, isotonic 0.2198, always-base 0.2424. Raw wins,
+isotonic hurts, the no-calibration-layer decision stands on three independent measurements.
+
+**The retracted monotonicity claim now looks worse than merely unsupported.** Three readings of the top
+reliability bin:
+
+| frame | top bin says | happened | gap |
+|---|---|---|---|
+| 88h, 6h horizon | 67.3% | 58.3% | **−9.0%** |
+| 99.7h, 6h horizon | 63.6% | 59.3% | −4.3% |
+| 94.8h, 3h horizon | 64.8% | **72.6%** | **+7.7%** |
+
+The sign flipped. The model was reported as reliably overconfident at the top; it is overconfident, then less so,
+then *under*confident. Whatever these five-bin curves are measuring, it is not stable enough to support a
+directional claim, and my original "most wrong exactly where a position size would be read off it" was reading a
+pattern into noise twice over — once in the shape, once in the direction. The general finding survives: these
+numbers rank better than they calibrate. Nothing finer than that is supportable.
+
+Nothing changed as a result of this run. It was a verification, and it verified.
