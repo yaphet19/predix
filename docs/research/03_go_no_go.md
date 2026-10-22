@@ -644,3 +644,47 @@ pattern into noise twice over — once in the shape, once in the direction. The 
 numbers rank better than they calibrate. Nothing finer than that is supportable.
 
 Nothing changed as a result of this run. It was a verification, and it verified.
+
+### 2026-10-22 — the first clean held-out test
+
+The run was first started on 21 Sep and lost when the container was reset during a month-long gap; it died
+before printing any held-out number, so the held-out window was still unseen and the protocol still valid. Re-run
+on the identical data restored from the committed seed (`data/seed/`, 4,648,520 snapshots to 21 Sep 03:51).
+
+Protocol (`scripts/holdout_selection.py`): candidate feature sets scored freely on everything before 20 Sep 09:39;
+the final 12 hours held out and touched once, by the chosen set and the incumbent only. 3h horizon.
+
+| feature set | selection window AUC | **held-out AUC** | held-out prec@10% | held-out ret@10% |
+|---|---|---|---|---|
+| incumbent (29 features) | 0.744 | **0.706** | 75.0% | +20.10% |
+| FLOW+LIQ+AGE (15) — chosen | 0.760 | **0.745** | 79.3% | +23.95% |
+
+Held-out: 824 decisions each. The other candidates (LIQUIDITY only 0.709, FLOW+LIQUIDITY 0.748, FLOW+LIQ+PRICE
+0.742) were scored on the selection window only and are not evidence of anything.
+
+**What it says.** The protocol did what it exists to do. The chosen set lost 0.015 between selection and held-out,
+which is the expected winner's-curse shrinkage, and still beat the incumbent out of sample by 0.039 AUC, with
+higher precision and return.
+
+**Why the feature set is still not being changed.** The incumbent's own score moved from 0.744 to 0.706 between
+the two windows — a 0.038 swing with nothing changed but the time period. That is the same size as the 0.039 gap
+the test found. The ±0.02 noise floor measured earlier was between random seeds on the same data; between
+windows the variation is evidently about twice that. So one 12-hour window of 824 decisions cannot tell a real
+0.039 improvement from window-to-window drift. The result points the right way and is the strongest evidence yet
+that the 29-feature model carries dead weight, but it is one draw.
+
+**A finding that did not carry over.** This test exists because LIQUIDITY alone outscored all 34 features at the
+6h horizon on both seeds. At the 3h default it was the *worst* candidate on the selection window (0.709). The
+"six features beat thirty-four" result was specific to 6h and should not be repeated as a general claim.
+
+**The held-out window is now spent.** The final 12 hours to 21 Sep 03:51 have been looked at once and can no
+longer serve as held-out data for anything.
+
+**What would settle it.** The cloud collector kept running unattended for the whole month — 226 scheduled runs by
+22 Oct, all successful — so a month of data exists on the `data` branch that no analysis has touched. That is a
+genuinely independent test set, with one caveat that has to be checked first: it was collected at the cloud's
+sparse cadence, not the local 5-minute one, and features such as `r_5m` and `snapshots_seen` mean something
+different on sparser sampling. If the cadence supports it, scoring both feature sets once on that month decides
+this.
+
+Verdict unchanged: still not shipping a signal.
