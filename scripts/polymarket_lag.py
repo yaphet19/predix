@@ -90,11 +90,12 @@ def analyze(edge_min: float = 0.06) -> dict:
     df["mid"] = (df.up_bid + df.up_ask) / 2
     df["r"] = np.log(df.spot).diff()
     dt = df.ts.diff().clip(lower=0.2)
-    sig = float(np.sqrt(np.nanmedian((df.r ** 2) / dt)))            # per-second volatility, robust to gaps
+    same = df.slug == df.slug.shift()                              # never difference across two windows
+    sig = float(np.sqrt((df.r[same] ** 2).sum() / dt[same].sum()))  # realised per-second volatility
     rows, trades, lags = [], [], {}
     for slug, g in df.groupby("slug"):
         g = g.reset_index(drop=True)
-        if len(g) < 60 or g.ts.iloc[0] - g.t_start.iloc[0] > 20:    # must see the window open to know S0
+        if len(g) < 30 or g.ts.iloc[0] - g.t_start.iloc[0] > 20:    # must see the window open to know S0
             continue
         s0, t_end = g.spot.iloc[0], g.t_start.iloc[0] + 300
         tau = (t_end - g.ts).clip(lower=1)
@@ -115,7 +116,8 @@ def analyze(edge_min: float = 0.06) -> dict:
     if not rows:
         return dict(windows=0)
     al = pd.concat(rows)
-    # lag: correlation between a change in fair value now and the change in Polymarket's mid k seconds later
+    # lag: correlation between a change in fair value now and the change in Polymarket's mid k samples later
+    # (a sample is however long one loop of collect() took, a few seconds through a proxy, not one second)
     for k in (0, 1, 2, 3, 5, 8, 12, 20):
         xs, ys = [], []
         for _, g in al.groupby("slug"):
