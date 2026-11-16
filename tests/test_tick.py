@@ -13,7 +13,9 @@ def test_tick_respects_minimum_intervals_and_survives_failures(tmp_path, monkeyp
     def c(): calls["c"] += 1; raise RuntimeError("source down")
 
     plan = [("a", a, 0), ("b", b, 59), ("c", c, 0)]
-    t0 = datetime(2026, 9, 17, 10, 0, tzinfo=timezone.utc)
+    # Relative to today, not a fixed date: tick() prunes job_runs older than 30 days, so a hard-coded date passes
+    # for a month and then silently deletes its own rows, which is how this test started failing in November.
+    t0 = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(days=1)
     r1 = T.tick(t0, plan)
     assert set(r1) == {"a", "b", "c"} and r1["c"].startswith("error")
     T.tick(t0 + timedelta(minutes=15), plan)

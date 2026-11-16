@@ -10,6 +10,7 @@
   predix daily              majors signals + paper-trading step (also runs daily inside `predix run`)
   predix research           regenerate research reports
   predix report             write data/site/index.html, a self-contained status page for any static host
+  predix report3d           write data/site/3d.html, the paper book against its baselines as a 3D scene
   predix load-seed          load the committed history seed into an empty database (do this first on a fresh clone)
   predix export-seed        refresh data/seed/*.parquet from the live database
   predix check <chain> <address>
@@ -78,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         majors_exploratory.main(); print("wrote docs/research/01_exploratory_majors.md")
         memecoin_exploratory.main(); print("wrote docs/research/02_exploratory_memecoins.md")
         return 0
+    if cmd == "report3d":
+        from .report3d import main as _report3d; _report3d(); return 0
     if cmd == "report":
         from .report import main as _report; _report(); return 0
     if cmd == "export-seed":

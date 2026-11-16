@@ -688,3 +688,60 @@ different on sparser sampling. If the cadence supports it, scoring both feature 
 this.
 
 Verdict unchanged: still not shipping a signal.
+
+### 2026-11-16 — two months in: the final verdict is no-go
+
+The cloud collector ran unattended from 16 Sep to 16 Nov: 366 equity marks per strategy, 201 closed trades. The
+cloud book is the book of record. Every strategy started with $10,000 of paper money.
+
+| strategy | 21 Sep (98h) | 16 Nov (two months) | return |
+|---|---|---|---|
+| hold Bitcoin — the spec's benchmark | $10,692 | **$8,504** | **−15.0%** |
+| equal-weight top 10 | $11,303 | $7,924 | −20.8% |
+| memecoin rules — the system | $9,710 | **$7,169** | **−28.3%** |
+| majors — the system | $10,000 | $10,000 | 0.0%, has still never traded |
+
+**The system lost 28.3% while doing nothing lost 15.0%.** The market turned down hard after September, so both
+baselines are now negative too, and the system is 13.3 points behind the benchmark. In September it trailed a
+rising market by 9.8 points; over two months it trails a falling one by more. It lost to holding Bitcoin in both
+directions, which is the answer the project was built to produce.
+
+**The entry-rule verdict, restated on the larger sample as the standing rule requires.** The original table stays;
+this sits beside it.
+
+| | original (local book, to 20 Sep) | two months (cloud book, to 14 Nov) |
+|---|---|---|
+| exits after the LP-lock fix | 21 | **176** |
+| win rate | 24% | 37% |
+| average win / average loss | +$21 / −$44 | +$63.02 / −$62.13 |
+| profit factor | 0.15 | 0.59 |
+| expectancy per trade | −$28.39 | **−$15.91** |
+
+Less bad than the first 21 exits suggested, and still negative on eight times the sample. The shape did not
+change: 72 of the 176 exits were liquidity collapses, costing −$5,575, more than the whole net loss of −$2,800.
+Every other exit type combined made money. The rule's problem is, as measured in September, that it buys tokens
+whose pools then empty.
+
+**The majors module stayed flat by never trading**, and over a period when Bitcoin fell 15% that made it the best
+line on the chart. That is not skill. Its model emits the base rate for every coin and the gate correctly refuses
+to act on it; a module that cannot lose because it cannot trade has not earned anything.
+
+**The open feature-set question cannot be settled with this data.** The plan was to score the 15-feature and
+29-feature memecoin models on the untouched month. The cloud samples each token a median of 4.6 hours apart
+(10th–90th percentile 2.4–7.4 hours), against 5 minutes locally. A model whose default horizon is 3 hours and
+whose features include 5-minute and 15-minute returns cannot be evaluated on samples further apart than its own
+horizon, and holder snapshots are absent entirely (0 rows). Running it anyway would produce a number, and the
+number would mean nothing. It stays open; closing it needs dense collection again, which needs either a public
+repository (for long collection loops) or a machine that stays on.
+
+**Final verdict: NO-GO.** The spec's bar was at least four weeks and thirty memecoin trades before a go/no-go
+call; there are now eight weeks and 201. On that evidence:
+
+- the rules-based entry is a consistent loser and should not be followed;
+- the majors model has no edge and says so;
+- the memecoin model ranks unseen tokens better than chance a few hours ahead (0.74 on dense data in September),
+  which is real and is the one thing here worth continuing — but it has never been connected to a trade, its
+  confidence is not calibrated well enough to size a position, and its best result has not been tested on data
+  collected after it was found.
+
+Nothing in this system should be used to decide a real trade.
