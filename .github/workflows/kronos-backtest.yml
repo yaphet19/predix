@@ -1,0 +1,32 @@
+name: kronos-backtest
+# Scores the open-source Kronos candle model (MIT, github.com/shiyu-coder/Kronos) walk-forward on public Binance
+# candles. Read-only research: no keys, no secrets, no orders. Results go to the job log and an artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/lucid-maxwell-pnfk2v]
+    paths: [.github/workflows/kronos-backtest.yml, scripts/kronos_backtest.py]
+permissions:
+  contents: read
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy pandas einops huggingface_hub safetensors tqdm
+          git clone -q https://github.com/shiyu-coder/Kronos.git /tmp/Kronos
+          git -C /tmp/Kronos checkout -q 67b630e67f6a18c9e9be918d9b4337c960db1e9a
+      - name: Walk-forward test
+        run: python scripts/kronos_backtest.py /tmp/Kronos kronos_backtest.json 20 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kronos-backtest
+          path: kronos_backtest.json
