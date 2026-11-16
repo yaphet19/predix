@@ -11,7 +11,7 @@ permissions:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +24,7 @@ jobs:
           git clone -q https://github.com/shiyu-coder/Kronos.git /tmp/Kronos
           git -C /tmp/Kronos checkout -q 67b630e67f6a18c9e9be918d9b4337c960db1e9a
       - name: Walk-forward test
-        run: python scripts/kronos_backtest.py /tmp/Kronos kronos_backtest.json 20 20
+        run: python scripts/kronos_backtest.py /tmp/Kronos kronos_backtest.json 10 12 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
