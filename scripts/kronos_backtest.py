@@ -141,13 +141,25 @@ def main() -> None:
             n = len(df)
             i = n - H * (j + 1)                                   # origin: forecast candles i .. i+23
             last = df.close[i - 1]
-            fin = sample(df, i, freq)[:, -1]
+            allp = sample(df, i, freq)
+            fin = allp[:, -1]
+            # harness check: the repo's own documented call (one series, paths averaged inside the model code)
+            x0 = df.loc[i - CTX:i - 1, cols].reset_index(drop=True)
+            xt0 = df.loc[i - CTX:i - 1, "timestamps"].reset_index(drop=True)
+            yt0 = pd.Series(pd.date_range(xt0.iloc[-1] + pd.Timedelta(freq), periods=H, freq=freq))
+            off = pred.predict(df=x0, x_timestamp=xt0, y_timestamp=yt0, pred_len=H, T=1.0, top_p=0.9,
+                               sample_count=5, verbose=False)["close"].to_numpy()
             r = np.log(df.close[i - CTX:i].to_numpy())
             sig = float(np.std(np.diff(r)[-168:]))                # recent per-candle volatility, for the baseline
             band = 1.2816 * sig * math.sqrt(H)
             recs.append(dict(sym=sym, kind=kind, t=int(df.t[i]), last=float(last), actual=float(df.close[i + H - 1]),
                              med=float(np.median(fin)), p10=float(np.quantile(fin, .1)), p90=float(np.quantile(fin, .9)),
-                             rw_lo=float(last * math.exp(-band)), rw_hi=float(last * math.exp(band))))
+                             rw_lo=float(last * math.exp(-band)), rw_hi=float(last * math.exp(band)),
+                             step1=float(np.median(allp[:, 0]) / last - 1), step1_official=float(off[0] / last - 1),
+                             end_official=float(off[-1] / last - 1), end_mine=float(np.median(fin) / last - 1),
+                             end_actual=float(df.close[i + H - 1] / last - 1),
+                             ctx_mean_vs_last=float(df.close[i - CTX:i].mean() / last - 1)))
+            print("DIAG", json.dumps({k: round(v, 4) for k, v in recs[-1].items() if k.startswith(("step1", "end_", "ctx_"))}), flush=True)
             print(sym, j, f"{time.time() - t0:.0f}s", flush=True)
         save()
 
