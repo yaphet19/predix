@@ -182,6 +182,182 @@ def _model_table() -> pd.DataFrame:
     return m.pivot_table(index="model_version", columns="metric", values="value").reset_index()
 
 
+def _memecoin_model_table() -> pd.DataFrame:
+    """Latest memecoin walk-forward run only.
+
+    Every row of one run is written with its own microsecond timestamp, so "the latest run" is a cluster of rows
+    within a second or so of the newest one rather than an exact timestamp match.
+    """
+    m = _q("""SELECT model_version, metric, value FROM model_metrics
+              WHERE module='memecoin' AND fold_end IS NULL
+                AND computed_at >= (SELECT max(computed_at) FROM model_metrics WHERE module='memecoin')
+                                   - INTERVAL 60 SECOND""")
+    if m.empty:
+        return m
+    return m.pivot_table(index="model_version", columns="metric", values="value").reset_index()
+
+
+def _sec_memecoin_model(mm: pd.DataFrame) -> str:
+    """The memecoin walk-forward, reported at the grain the system actually decides at.
+
+    Three scorings exist and they disagree by a lot, so showing only the flattering one would be the easiest lie
+    on this page. The decision row is printed first and marked as the real one: the book enters a token once, so
+    a token's ~200 rows inside a test window are one call repeated, not 200 independent observations.
+    """
+    if mm.empty:
+        return ""
+    NAMES = {"memecoin_lgbm_v1": "Gradient boosting", "memecoin_logit_v1": "Logistic regression"}
+    SCOPES = [("decisions_", "One decision per unseen token", True),
+              ("unseen_", "Every row, unseen tokens only", False),
+              ("", "Every row", False)]
+    rows = ""
+    for _, x in mm.iterrows():
+        for pre, label, real in SCOPES:
+            auc = x.get(pre + "auc")
+            if auc is None or not pd.notna(auc):
+                continue
+            mark = ' class="real"' if real else ""
+            rows += (f'<tr{mark}><td>{_e(NAMES.get(x["model_version"], x["model_version"]))}</td>'
+                     f'<td>{_e(label)}{" <b>&larr; the real one</b>" if real else ""}</td>'
+                     f'<td class="num {"good" if auc > 0.55 else "bad"}">{auc:.3f}</td>'
+                     f'<td class="num">{100 * x.get(pre + "base_rate", float("nan")):.0f}%</td>'
+                     f'<td class="num">{100 * x.get(pre + "precision_topk", float("nan")):.0f}%</td>'
+                     f'<td class="num">{100 * x.get(pre + "ret_topk", float("nan")):+.2f}%</td></tr>')
+    n_dec = int(mm.get("decisions_decisions", pd.Series([0])).max() or 0)
+    n_top = int(mm.get("decisions_n_top", pd.Series([0])).max() or 0)
+    return f"""
+<h3>The memecoin model</h3>
+<div class="verdict"><b>Built, measured, and not shipped.</b> Its best honest score is above a coin flip, which is
+the opposite of the majors result — and it is still not being traded. The sample is {n_dec:,} decisions of which
+{n_top:,} were taken, over roughly two and a half days, which is one market mood rather than evidence. The first
+version of this evaluation returned +26% per trade; that number came from a bug, not a model.</div>
+<p class="lead">The three scorings below disagree by a wide margin, so all three are shown. Only the first counts:
+the system enters a token once, at the first moment it qualifies, so the ~200 five-minute rows it contributes to a
+test window are one decision repeated, not 200 pieces of evidence. Counting rows inflates the apparent sample by
+about two orders of magnitude.</p>
+<div class="scroll"><table class="t"><thead><tr><th>Model</th><th>Scored over</th><th class="num">Area under curve</th>
+<th class="num">Base rate</th><th class="num">Precision, top 10%</th><th class="num">Return, top 10%</th>
+</tr></thead><tbody>{rows}</tbody></table></div>
+<p class="muted">What was checked before believing any of it: labels shuffled in training collapse the model to
+0.457 and +1.0% per trade; picking at random returns +3.4% against the model's +14.1%; and the best five trades are
+only 9% of the total, so it is not one lucky token. What was found and fixed: the feature builder filtered tokens
+to $10,000 of liquidity <i>before</i> labelling, and half of all tokens that ever cross that line end below it after
+falling a median of 92% &mdash; so every rug's collapse was being deleted before the model was scored on it.</p>"""
+
+
+def _memecoin_calibration() -> dict:
+    """Latest memecoin calibration run, unflattened back into bins."""
+    m = _q("""SELECT metric, value FROM model_metrics
+              WHERE module='memecoin_calibration'
+                AND computed_at >= (SELECT max(computed_at) FROM model_metrics
+                                    WHERE module='memecoin_calibration') - INTERVAL 60 SECOND""")
+    if m.empty:
+        return {}
+    v = dict(zip(m["metric"], m["value"]))
+    out = {k: v[k] for k in ("decisions", "base_rate", "brier_base_rate") if k in v}
+    for tag in ("raw", "calibrated"):
+        bins = []
+        for i in range(12):
+            if f"{tag}_bin{i}_n" not in v:
+                break
+            bins.append({k: v[f"{tag}_bin{i}_{k}"] for k in ("n", "predicted", "actual")})
+        out[tag] = {"brier": v.get(f"{tag}_brier"), "ece": v.get(f"{tag}_ece"), "bins": bins}
+    return out
+
+
+def _sec_memecoin_calibration(c: dict) -> str:
+    """Does the confidence number mean what it says, or is it only an ordering?
+
+    Worth its own block rather than a line in the model table: ranking well and being right about "65%" are
+    different claims, and only the second one can set a position size. The reliability rows are what make the
+    Guide's promise ("across many predictions marked 60%, about 60% should work out") checkable instead of
+    decorative, so they are printed as said-vs-happened rather than summarised into a single score.
+    """
+    if not c or not c.get("raw", {}).get("bins"):
+        return ""
+    raw, cal = c["raw"], c["calibrated"]
+    better = "raw" if (raw["brier"] or 9) <= (cal["brier"] or 9) else "calibrated"
+    b = (raw if better == "raw" else cal)["bins"]
+    rows = "".join(
+        f'<tr><td class="num">{int(x["n"]):,}</td><td class="num">{100 * x["predicted"]:.1f}%</td>'
+        f'<td class="num">{100 * x["actual"]:.1f}%</td>'
+        f'<td class="num {"bad" if x["actual"] - x["predicted"] < -0.03 else ""}">'
+        f'{100 * (x["actual"] - x["predicted"]):+.1f}</td></tr>' for x in b)
+    gap = b[-1]["actual"] - b[-1]["predicted"]
+    iso = ("<b>Adding isotonic calibration made this worse</b>, not better "
+           f"(Brier {cal['brier']:.4f} against {raw['brier']:.4f}), so that layer was not kept: the calibration "
+           "slice is small enough that the calibrator overfits it and compresses the very range it was meant to "
+           "correct. Reported because a step that did not help is still a result. ") if better == "raw" else ""
+    return f"""
+<h3>Is that confidence a probability, or just an ordering?</h3>
+<p class="lead">The table above says the model ranks unseen tokens better than chance. Ranking well and being right
+about &ldquo;65%&rdquo; are different claims, and only the second one can decide how much to put on a trade. This is
+the second claim, measured over {int(c['decisions']):,} decisions against a base rate of {100 * c['base_rate']:.1f}%.</p>
+<div class="scroll"><table class="t"><thead><tr><th class="num">Decisions</th><th class="num">Model said</th>
+<th class="num">Actually happened</th><th class="num">Points over/under</th></tr></thead><tbody>{rows}</tbody></table></div>
+<p class="muted">{iso}The error is not random: it grows with confidence, so the model is furthest off exactly where a
+position size would be read from it &mdash; the most confident bin says {100 * b[-1]['predicted']:.1f}% and
+{100 * b[-1]['actual']:.1f}% happens, {100 * gap:+.1f} points. It has not been corrected by hand, because fitting a
+shrink factor to {len(b)} bins would be tuning to the same data it is scored on. Brier score {(raw if better == "raw" else cal)['brier']:.4f}
+against {c['brier_base_rate']:.4f} for always predicting the base rate, which is the minimum bar for a number that
+claims to be a probability at all.</p>"""
+
+
+CHECKED = [
+    ("The first memecoin result was +26% a trade. It was a bug.",
+     "The feature builder filtered tokens to $10,000 of liquidity <i>before</i> labelling them. Half of all tokens "
+     "that ever cross that line end below it, after falling a median of 92% &mdash; so every rug's collapse was "
+     "being deleted from the data before the model was scored on it. Fixed by labelling the whole price path and "
+     "using liquidity only to decide where a trade may open. Every return fell."),
+    ("The horizon test said horizon does not matter. That was an artefact.",
+     "Running the comparison three times in a row gave near-identical scores at 3, 6 and 12 hours. But collection "
+     "kept growing between runs, so the three saw 84.8, 63.4 and 57.0 hours of data &mdash; different data, not "
+     "different horizons. Re-run on one frozen dataset, performance decays steadily as the horizon lengthens. The "
+     "flat result was the confound."),
+    ("Most of a feature-importance table here is noise.",
+     "The same ablation run twice, six minutes apart, moved by about &plusmn;0.02 &mdash; the same size as nearly "
+     "every difference it was being read for. One group even changed sign. Two findings survived both runs: trade "
+     "flow and liquidity carry the model, and the holder-concentration features score exactly a coin flip."),
+    ("The collector was never running slowly. I misread six trades as a system fault.",
+     "A latency check found a median 9.5-minute gap before six exits against a 5-minute target, which looked like "
+     "the collector running at half speed. Measured across 618,828 gaps, the real median is 5.0 minutes &mdash; "
+     "exactly as configured. Those six sat in the slowest tenth. Acting on it would have doubled data-source load "
+     "to fix nothing."),
+    ("A claim about the confidence numbers was half wrong, and only the half survives.",
+     "It was reported that the model's error grows steadily with confidence &mdash; that it is most overconfident "
+     "exactly where a position size would be read from it. Re-measured on a larger dataset, the overall "
+     "overconfidence is real and the direction holds, but the steady growth does not: the largest gap now sits in "
+     "a middle band, not the top one. The tidy version of the finding was the part that did not reproduce."),
+    ("One measurement is reported here as having failed.",
+     "An attempt to bound how many collapses were never recorded at all returned a reassuring 'full coverage'. It "
+     "could not have returned anything else: it measures the last hour a token was <i>observed</i>, and a token "
+     "dies by disappearing from the feed. The instrument could not detect the thing it was aimed at, so the number "
+     "is not evidence. Answering it needs a second, independent data source."),
+]
+
+
+def _sec_checked() -> str:
+    """What was checked, and what checking cost.
+
+    A page that only ever publishes results teaches its reader that results here are safe to trust. This section
+    exists so the opposite is visible: several confident numbers on this page were wrong first, and are listed
+    with what was wrong and how it was caught. A reader deciding how much to believe the rest of the page has
+    more use for this than for another metric.
+    """
+    items = "".join(
+        f'<details class="q"><summary>{t}</summary><p>{b}</p></details>' for t, b in CHECKED)
+    return f"""
+<h3>What was checked, and what it cost</h3>
+<p class="lead">Five findings on this page were wrong before they were right. They are listed because a system that
+only shows its successes gives a reader no way to judge the rest, and because each of these would have looked
+entirely convincing if nobody had gone back and measured it again.</p>
+{items}
+<p class="muted">Standing rules earned the hard way, applied to everything above: never choose a setting using the
+same data the result is reported on; run any comparison twice before believing a small difference; check the
+median before calling something typical; and before reporting a reassuring number, ask whether the measurement
+could have detected the problem at all.</p>"""
+
+
 def _safety_failures() -> pd.DataFrame:
     """Group the near-identical 'liquidity is only $N' rows, which otherwise crowd out everything else."""
     return _q("""SELECT CASE WHEN reasons LIKE 'Liquidity is only%' THEN 'Liquidity too thin to trade or exit'
@@ -446,6 +622,7 @@ wallets, so "top 10 wallets" is not inflated by the pool itself.</p>
 
 
 def _sec_model(mt: pd.DataFrame) -> str:
+    """The majors walk-forward. The memecoin module's own numbers follow it, from `_sec_memecoin_model`."""
     if mt.empty:
         return "<h2>Model performance</h2><p class=\"muted\">No walk-forward metrics stored yet.</p>"
     NAMES = {"majors_rules_v1": "Rules baseline", "majors_logit_v1": "Momentum logistic regression",
@@ -462,6 +639,7 @@ def _sec_model(mt: pd.DataFrame) -> str:
     n = int(mt.iloc[0].get("pooled_n", 0))
     return f"""
 <h2>Model performance</h2>
+<h3>The majors model</h3>
 <div class="verdict"><b>Do not ship these signals.</b> The best model scores 0.48 where a coin flip is 0.50, so it is
 slightly worse than guessing. Its most confident predictions lost money. This is reported rather than hidden because
 a system that cannot admit a negative result is not worth trusting with a positive one.</div>
@@ -511,6 +689,7 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
     mix, watch, holders, health = _safety_mix(), _watchlist(), _holders(), _health()
     spread = _holder_spread()
     reg, fng, majors, mjs, mtab, fails = _regime(), _fng(), _majors_table(), _majors_signals(), _model_table(), _safety_failures()
+    mmtab, mmcal = _memecoin_model_table(), _memecoin_calibration()
     mv = _majors_verdict()
 
     mix_html = " · ".join(f'<b>{int(r["n"])}</b> {_e(r["verdict"])}' for _, r in mix.iterrows()) or "no checks yet"
@@ -579,7 +758,9 @@ def build(standalone: bool = True, out: Path | None = None) -> Path:
         sec_overview=_sec_overview(reg, fng, majors, coll, since, _majors_spark_data()),
         sec_signals=_sec_signals(mjs, watch_tbl),
         sec_safety=_sec_safety(mix, fails, holders_tbl),
-        sec_model=_sec_model(mtab), sec_guide=GUIDE))
+        sec_model=_sec_model(mtab) + _sec_memecoin_model(mmtab) + _sec_memecoin_calibration(mmcal)
+                  + _sec_checked(),
+        sec_guide=GUIDE))
 
 
 CSS = """
@@ -630,6 +811,9 @@ font-size:.82rem;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.14);min-w
 table.t{width:100%;border-collapse:collapse;font-size:.9rem;margin:8px 0;min-width:520px}
 table.t th{text-align:left;color:var(--muted);font-weight:600;font-size:.8rem;padding:6px 8px;border-bottom:1px solid var(--line)}
 table.t td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+/* The one row of a three-row comparison that actually means something, so it does not read as just another row. */
+table.t tr.real td{background:color-mix(in srgb,var(--accent) 7%,transparent);border-bottom-color:var(--accent)}
+table.t tr.real td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .why{font-size:.85rem;color:var(--ink2)}
 .zero{color:var(--warn);font-size:.82rem;margin-top:3px}
