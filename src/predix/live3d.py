@@ -508,11 +508,16 @@ function positions(){var bk=(D.verdict||{}).book;if(!bk){$('o-sys').textContent=
 function pxAll(){getJSON(BIN+'/ticker/price').then(function(r){r.forEach(function(x){PX[x.symbol]=+x.price});pxLive=true;positions();}).catch(function(){});}
 function studies(){var s=D.studies||{},h='',k=s.kronos,p=s.polymarket;
   h+='<div><h3>Kronos candle forecaster</h3><p class="sans">The open-source model behind the “next 24 candles” dashboards. ';
-  if(k)h+='Scored on '+k.n+' past forecasts, 24 hours ahead: it called the direction right <b>'+(k.direction_hit*100).toFixed(0)+'%</b> of the time (always guessing up: '+(k.always_up_hit*100).toFixed(0)+'%). Its typical miss was '+(k.mae_kronos*100).toFixed(2)+'% against '+(k.mae_no_change*100).toFixed(2)+'% for assuming no change. Its 80% range held '+(k.cover_kronos*100).toFixed(0)+'% of the time.</p>';
+  if(k&&k.major){var M=k.major,m=k.meme;h+='<b>Measured, and it failed.</b> On '+M.n+' forecasts for BTC, ETH and SOL, 24 hours ahead, its typical miss was '+(M.mae_kronos*100).toFixed(1)+'% against '+(M.mae_no_change*100).toFixed(1)+'% for assuming no change, and its 80% range held '+Math.round(M.cover_kronos*M.n)+' of '+M.n+' times. It called “up” every time in a falling market: it pulls its forecast back towards the recent average price.';
+    if(m)h+=' On '+m.n+' memecoins judged 8 hours after first sight, it ranked future winners <b>worse than chance</b> ('+m.auc_up_kronos.toFixed(2)+', where 0.5 is a coin flip).';
+    h+=' One falling fortnight is a narrow test, but nothing here earns it a place in the predictions.</p>';}
   else h+='<b>Not measured yet.</b> No forecast is shown until it has been scored against a no-change baseline.</p>';
   h+='</div><div><h3>Polymarket lag behind Binance</h3><p class="sans">The method in the viral “50 markets” bot posts: buy the 5-minute Bitcoin up/down market before it catches up with spot. ';
   if(p&&p.windows)h+='Over '+p.windows+' five-minute windows, a paper rule needing a '+(p.edge_min*100).toFixed(0)+'-cent edge took '+p.trades+' trades, won '+p.wins+', and ended '+(p.pnl_per_share>=0?'+':'−')+'$'+Math.abs(p.pnl_per_share).toFixed(2)+' per share staked. Fills assume no queue and no delay, which flatters it.</p>';
   else h+='<b>Collecting.</b> A read-only sampler is recording both feeds; nothing is reported until there are enough windows.</p>';
+  var pm=s.memory;h+='</div><div><h3>Pattern memory</h3><p class="sans">Conditions that keep coming before a memecoin wins or loses, kept only if they repeat on separate days. ';
+  if(pm)h+='Of '+pm.tested.toLocaleString('en-US')+' patterns tested, <b>'+pm.confirmed+' are remembered</b>, and '+pm.test.same_direction+' of '+pm.test.scored+' still pointed the same way on data held back to check them. Adding them to the model did not improve it measurably: it had already learned them.</p>';
+  else h+='<b>Not mined in this build.</b></p>';
   h+='</div><div><h3>Predix memecoin rules</h3><p class="sans">Scam screen first, then a model score. Measured over '+((D.verdict||{}).days||'–')+' days of paper trading: see the paper book. <b>It lost to holding Bitcoin.</b></p></div>';
   $('studies').innerHTML=h;}
 function table(){var k=S.k.slice(-15).reverse();$('tbl').innerHTML=k.length?'<table><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>'+
