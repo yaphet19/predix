@@ -5,13 +5,16 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/lucid-maxwell-pnfk2v]
-    paths: [.github/workflows/kronos-backtest.yml, scripts/kronos_backtest.py]
+    paths: [.github/workflows/kronos-backtest.yml, scripts/kronos_backtest.py, scripts/kronos_memecoins.py]
 permissions:
   contents: read
+concurrency:
+  group: kronos-backtest
+  cancel-in-progress: true
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,13 +23,15 @@ jobs:
       - name: Install
         run: |
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q numpy pandas einops huggingface_hub safetensors tqdm
+          pip install -q numpy pandas pyarrow einops huggingface_hub safetensors tqdm
           git clone -q https://github.com/shiyu-coder/Kronos.git /tmp/Kronos
           git -C /tmp/Kronos checkout -q 67b630e67f6a18c9e9be918d9b4337c960db1e9a
-      - name: Walk-forward test
-        run: python scripts/kronos_backtest.py /tmp/Kronos kronos_backtest.json 10 12 4
+      - name: Memecoins, judged before they moved
+        run: python scripts/kronos_memecoins.py /tmp/Kronos kronos_memecoins.json 800 10
+      - name: Majors, walk-forward
+        run: python scripts/kronos_backtest.py /tmp/Kronos kronos_backtest.json 10 12 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kronos-backtest
-          path: kronos_backtest.json
+          path: kronos_*.json
