@@ -127,7 +127,8 @@ def snapshot(depth_frames: int = 24, meme_detail: int = 6) -> dict:
             m["info"] = info_row(_get(f"{GECKO}/tokens/{m['addr']}/info"))
             time.sleep(2.5)
             m["tr"] = trade_rows(_get(f"{GECKO}/pools/{m['pool']}/trades"))
-    return dict(t=int(time.time() * 1000), majors=majors, memes=memes)
+    px = {x["symbol"]: _f(x["price"]) for x in (_get(f"{BINANCE}/ticker/price", tries=2) or []) if x["symbol"].endswith("USDT")}
+    return dict(t=int(time.time() * 1000), majors=majors, memes=memes, px=px)
 
 
 def verdict() -> dict:
@@ -140,7 +141,21 @@ def verdict() -> dict:
             days = round((d["ts"][-1] - d["ts"][0]) / 86_400_000) if d["ts"] else 0
             step = max(1, len(d["ts"]) // 140)
             eq = dict(t=d["ts"][::step], sys=s["memecoin_rules"]["v"][::step], btc=s["hold_btc"]["v"][::step])
-            return dict(eq=eq, start=d["start"], sys=round(s["memecoin_rules"]["ret"] * 100, 1), btc=round(s["hold_btc"]["ret"] * 100, 1),
+            from .report3d import _q
+            op = _q("""SELECT strategy, symbol, qty, entry_price, entry_time, size_usd FROM paper_positions
+                       WHERE NOT closed ORDER BY strategy, size_usd DESC""")
+            rc = _q("""SELECT symbol, exit_time, pnl_usd, exit_reason, qty * entry_price AS cost FROM paper_trades
+                       WHERE module = 'memecoin' AND exit_time IS NOT NULL AND pnl_usd IS NOT NULL
+                       ORDER BY exit_time DESC LIMIT 8""")
+            cash = _q("SELECT strategy, cash, updated_at FROM paper_state")
+            book = dict(
+                open=[dict(st=r.strategy, sym=str(r.symbol), qty=float(r.qty), entry=float(r.entry_price),
+                           t=int(r.entry_time.timestamp() * 1000), size=float(r.size_usd)) for r in op.itertuples()],
+                recent=[dict(sym=str(r.symbol or "?")[:14], t=int(r.exit_time.timestamp() * 1000), pnl=float(r.pnl_usd),
+                             why=str(r.exit_reason).replace("_", " "), cost=float(r.cost or 0)) for r in rc.itertuples()],
+                cash={r.strategy: float(r.cash) for r in cash.itertuples()},
+                as_of=int(cash.updated_at.max().timestamp() * 1000) if len(cash) else None)
+            return dict(eq=eq, start=d["start"], book=book, sys=round(s["memecoin_rules"]["ret"] * 100, 1), btc=round(s["hold_btc"]["ret"] * 100, 1),
                         n=d["n"], win=round(d["wins"] / d["n"] * 100) if d["n"] else 0, days=days)
     except Exception:  # noqa: BLE001 - the page still works without a database
         pass
@@ -190,7 +205,8 @@ padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(
 .up{color:var(--up)}.dn{color:var(--dn)}.amb{color:var(--amb)}.mu{color:var(--muted)}
 .g{display:grid;gap:8px;margin-top:8px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:1040px){.g{grid-template-columns:250px minmax(0,1fr) 270px;
-grid-template-areas:"side stage book" "graph graph paper" "tape log mini" "study study study"}
+grid-template-areas:"side stage book" "graph graph paper" "pos pos rec" "tape log mini" "study study study"}
+.a-pos{grid-area:pos}.a-rec{grid-area:rec}
 .g>.tape{grid-area:tape;grid-column:1/2}.a-side{grid-area:side}.a-stage{grid-area:stage}.a-book{grid-area:book}.a-graph{grid-area:graph}
 .a-paper{grid-area:paper}.a-tape{grid-area:tape}.a-log{grid-area:log}.a-mini{grid-area:mini}.a-study{grid-area:study}}
 .p{border:1px solid var(--line);background:var(--panel);border-radius:6px;min-width:0;position:relative;overflow:hidden}
@@ -252,6 +268,9 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--muted);font-size:11.5
 <section class="p a-paper"><h2>Paper book <span id="p-span"></span></h2><div class="bd"><canvas class="cv2" id="eq"></canvas>
 <div class="leg"><span><i style="background:var(--up)"></i>Predix system</span><span><i style="background:var(--amb)"></i>Hold BTC</span></div>
 <div class="kv" id="p-kv"></div><p class="sans" id="p-verd" style="margin:8px 0 0"></p></div></section>
+
+<section class="p a-pos"><h2>Open positions <span id="o-info"></span></h2><div class="bd"><div id="o-sys" class="sans"></div><div style="overflow-x:auto"><table id="o-tbl"></table></div></div></section>
+<section class="p a-rec"><h2>Last closed trades <span>Predix memecoin system</span></h2><div class="bd"><div style="overflow-x:auto"><table id="r-tbl"></table></div></div></section>
 
 <section class="p a-tape"><h2>Trade tape <span id="t-info"></span></h2><div class="feed" id="tape"></div></section>
 <section class="p a-log"><h2>Event log <span>what the feeds just did</span></h2><div class="feed" id="log"></div></section>
@@ -473,6 +492,20 @@ function paper(){var v=D.verdict||{},e=v.eq;if(!e){$('p-verd').textContent='No p
   $('p-span').textContent=v.days+' days, $'+Math.round(v.start).toLocaleString('en-US')+' start';
   $('p-kv').innerHTML='<span>System</span><span class="'+cl(v.sys)+'">'+pc(v.sys,1)+'</span><span>Hold BTC</span><span class="'+cl(v.btc)+'">'+pc(v.btc,1)+'</span><span>Trades</span><span>'+v.n+'</span><span>Made money</span><span>'+v.win+'%</span>';
   $('p-verd').innerHTML=v.sys<v.btc?'<b>Verdict: no-go.</b> The memecoin system did worse than doing nothing.':'<b>The system beat holding Bitcoin</b> over this window.';}
+var PX=Object.assign({},SNAP.px||{}),pxLive=false;
+function positions(){var bk=(D.verdict||{}).book;if(!bk){$('o-sys').textContent='No paper book is attached to this build.';return;}
+  var names={memecoin_rules:'Predix system',system_majors:'Predix majors',hold_btc:'Hold BTC',ew_top10:'Top-10 basket'},sys=bk.open.filter(function(o){return o.st==='memecoin_rules'||o.st==='system_majors'});
+  $('o-info').textContent=(pxLive?'priced live':'priced at the '+snapWhen()+' snapshot')+' \u00b7 book updated '+new Date(bk.as_of).toUTCString().slice(5,22)+' UTC';
+  $('o-sys').innerHTML=sys.length?'':'<b>Predix has no open trades right now.</b> The memecoin system is all in cash ('+fm(bk.cash.memecoin_rules)+' of its $10,000) and the majors system has never traded. What is open below are the do-nothing benchmarks it is measured against.';
+  var tot={},h='<thead><tr><th>Position</th><th>Book</th><th>Entry</th><th>Now</th><th>Value</th><th>Profit / loss</th></tr></thead><tbody>';
+  bk.open.forEach(function(o){var p=PX[o.sym+'USDT'],val=p?o.qty*p:null,pl=val==null?null:val-o.size,t=tot[o.st]||(tot[o.st]={v:0,s:0,ok:true});if(val==null)t.ok=false;else t.v+=val;t.s+=o.size;
+    h+='<tr><td>'+esc(o.sym)+'</td><td class="mu">'+(names[o.st]||o.st)+'</td><td>'+fp(o.entry)+'</td><td>'+fp(p)+'</td><td>'+(val==null?'\u2013':fm(val))+'</td><td class="'+(pl==null?'mu':cl(pl))+'">'+(pl==null?'no price':(pl>=0?'+':'\u2212')+fm(Math.abs(pl))+' ('+pc(pl/o.size*100,1)+')')+'</td></tr>';});
+  Object.keys(tot).forEach(function(k){var t=tot[k];if(!t.ok||bk.open.filter(function(o){return o.st===k}).length<2)return;var pl=t.v-t.s;
+    h+='<tr><td><b>'+(names[k]||k)+' total</b></td><td></td><td></td><td></td><td>'+fm(t.v)+'</td><td class="'+cl(pl)+'">'+(pl>=0?'+':'\u2212')+fm(Math.abs(pl))+' ('+pc(pl/t.s*100,1)+')</td></tr>';});
+  $('o-tbl').innerHTML=h+'</tbody>';
+  $('r-tbl').innerHTML='<thead><tr><th>Coin</th><th>Closed</th><th>Why</th><th>Profit / loss</th></tr></thead><tbody>'+bk.recent.map(function(r){var d=new Date(r.t);
+    return '<tr><td>'+esc(r.sym)+'</td><td class="mu">'+d.toUTCString().slice(5,11)+' '+two(d.getUTCHours())+':'+two(d.getUTCMinutes())+'</td><td class="mu" style="text-align:left">'+esc(r.why)+'</td><td class="'+cl(r.pnl)+'">'+(r.pnl>=0?'+':'\u2212')+'$'+Math.abs(r.pnl).toFixed(2)+(r.cost?' ('+pc(r.pnl/r.cost*100,1)+')':'')+'</td></tr>'}).join('')+'</tbody>';}
+function pxAll(){getJSON(BIN+'/ticker/price').then(function(r){r.forEach(function(x){PX[x.symbol]=+x.price});pxLive=true;positions();}).catch(function(){});}
 function studies(){var s=D.studies||{},h='',k=s.kronos,p=s.polymarket;
   h+='<div><h3>Kronos candle forecaster</h3><p class="sans">The open-source model behind the “next 24 candles” dashboards. ';
   if(k)h+='Scored on '+k.n+' past forecasts, 24 hours ahead: it called the direction right <b>'+(k.direction_hit*100).toFixed(0)+'%</b> of the time (always guessing up: '+(k.always_up_hit*100).toFixed(0)+'%). Its typical miss was '+(k.mae_kronos*100).toFixed(2)+'% against '+(k.mae_no_change*100).toFixed(2)+'% for assuming no change. Its 80% range held '+(k.cover_kronos*100).toFixed(0)+'% of the time.</p>';
@@ -571,7 +604,7 @@ function frame(t){requestAnimationFrame(frame);var dt=Math.min(.1,(t-t0)/1000);t
     beam.material.opacity=.4+.15*Math.sin(t/500);cone.material.opacity=.11+.04*Math.sin(t/700);}
   R.render(scene,cam);overlay();graphFrame(t,dt);}
 setInterval(function(){var d=new Date();$('clock').textContent=two(d.getUTCHours())+':'+two(d.getUTCMinutes())+':'+two(d.getUTCSeconds())+' UTC';},1000);
-ticker();paper();studies();buildGraph();log('page loaded: paper only, no orders can be placed','mu');
+ticker();paper();studies();positions();pxAll();setInterval(pxAll,15000);buildGraph();log('page loaded: paper only, no orders can be placed','mu');
 select('major',S.sym);tickAll();setInterval(tickAll,10000);
 loadTrending().catch(function(){S.live.gt=false;log('trending pools not reachable: showing the '+snapWhen()+' snapshot','amb');});
 setInterval(function(){loadTrending().catch(function(){})},90000);
