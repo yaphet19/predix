@@ -28,6 +28,6 @@ def test_page_builds_offline_and_stays_advisory(tmp_path, monkeypatch):
     snap = dict(t=0, majors={"BTCUSDT": dict(k=[[0, 1, 2, 0.5, 1.5, 10]], depth=[])}, memes=[])
     page = live3d.build(standalone=True, out=tmp_path / "live.html", snap=snap).read_text()
     assert page.startswith("<!doctype html>") and "__DATA__" not in page and "__NOW__" not in page
-    assert "Advisory only" in page and "connects to no wallet" in page
+    assert "cannot place a trade" in page and "connects to no wallet" in page
     low = page.lower()
     assert "private key" not in low and "apikey" not in low and "api_key" not in low
