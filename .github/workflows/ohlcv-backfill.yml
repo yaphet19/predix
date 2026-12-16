@@ -1,0 +1,121 @@
+# Backfills hourly candles for every token the collector has discovered (losers included), so the pattern memory
+# can be tested on outcomes days and weeks after discovery, not just hours.
+#
+# It is slow because the free candle API allows about 30 calls a minute per address, so the work is split across
+# three runners that run side by side. Each run continues where the last one stopped: it first downloads the newest
+# "ohlcv-1h" artifact from an earlier run and skips every pool already in it. Read-only against public APIs; it
+# pushes nothing to the repository.
+#
+# Minutes: a run costs at most about 3 x 160 = 480 runner minutes of the private repository's monthly 2,000.
+name: ohlcv-backfill
+on:
+  push:
+    branches: [claude/lucid-maxwell-pnfk2v]
+    paths: [.github/workflows/ohlcv-backfill.yml, scripts/backfill_ohlcv.py]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Minutes each shard keeps downloading"
+        required: false
+        default: "150"
+concurrency:
+  group: ohlcv-backfill
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install duckdb pandas pyarrow
+
+      - name: Token list from the collector's state (the data branch)
+        run: |
+          git fetch --depth 1 origin data
+          git --work-tree=. checkout origin/data -- data/seed/token_snapshots.parquet
+          git reset -q
+          ls -la data/seed/token_snapshots.parquet
+
+      - name: Resume from the newest earlier run
+        run: |
+          mkdir -p data/research
+          ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=ohlcv-1h&per_page=1" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api "repos/${{ github.repository }}/actions/artifacts/$ID/zip" > /tmp/prev.zip
+            unzip -o -q /tmp/prev.zip -d data/research
+            echo "resumed from artifact $ID"; ls -la data/research
+          else
+            echo "no earlier run; starting fresh"
+          fi
+
+      - name: Download candles
+        run: |
+          python scripts/backfill_ohlcv.py data/seed/token_snapshots.parquet \
+            --minutes "${{ inputs.minutes || '150' }}" --shard ${{ matrix.shard }} --shards 3 --out data/research
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ohlcv-1h-shard${{ matrix.shard }}
+          path: |
+            data/research/ohlcv_1h_shard${{ matrix.shard }}.parquet
+            data/research/ohlcv_1h_missing_shard${{ matrix.shard }}.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+  combine:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pandas pyarrow
+      - name: Start from the earlier combined set, so a shard that failed this time loses nothing
+        run: |
+          mkdir -p research
+          ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=ohlcv-1h&per_page=1" --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+          if [ -n "$ID" ]; then gh api "repos/${{ github.repository }}/actions/artifacts/$ID/zip" > /tmp/prev.zip && unzip -o -q /tmp/prev.zip -d research; fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ohlcv-1h-shard*
+          path: research
+          merge-multiple: true
+      - name: Summary
+        run: |
+          ls -la research
+          python - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, pandas as pd
+          d = pd.concat(pd.read_parquet(p) for p in glob.glob("research/ohlcv_1h_shard*.parquet"))
+          miss = sum(len(open(p).read().split()) for p in glob.glob("research/ohlcv_1h_missing_shard*.txt"))
+          seen = d.groupby("address").first_seen.first().map(lambda x: pd.Timestamp(x).timestamp())
+          life = (d.groupby("address").t.max() - seen) / 3600     # last traded hour, counted from discovery
+          print(f"pools with candles: {life.size}; pools the API had nothing for: {miss}\n")
+          print(f"candles: {len(d)}; tokens per chain: {d.groupby('chain').address.nunique().to_dict()}\n")
+          q = life.quantile([.25, .5, .75]).round(1).tolist()
+          print(f"last trade, hours after Predix first saw the token, 25/50/75%: {q}\n")
+          for h in (24, 72, 168, 504):
+              print(f"- still trading {h}h after discovery: {(life >= h).sum()} tokens\n")
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ohlcv-1h
+          path: research/
+          retention-days: 30
