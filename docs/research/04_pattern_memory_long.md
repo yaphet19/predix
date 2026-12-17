@@ -69,3 +69,14 @@ The memory score adds nothing on top of the LightGBM model trained on the same d
   October. Requiring agreement week by week guards against that, but does not remove it.
 - Pattern features are fifths cut on the discovery weeks. `txns_per_min` and `round_trip_cost` are now skipped as exact
   re-rankings of `txns_1h` and `liq_usd`, which had made each such pattern count twice.
+
+## Against Predix's own paper trades
+
+The paper book's 267 memecoin trades were scored with the 1-day patterns, using features at each entry.
+
+- **Fair part (entries from 2 Dec, the test weeks):** 31 trades. The 10 the memory would have avoided lost $144 and
+  won 20%. The other 21 made $369 and won 52%. That is the right direction, on too few trades to rely on.
+- **In-sample part (earlier entries, the weeks the patterns were found on):** the avoided group was 85 trades, lost
+  $3,261 and held 58 of the 106 liquidity-drop exits. Not evidence, because those weeks chose the patterns.
+
+The next fair test is live: run the filter as a separate paper strategy and compare it with the unfiltered rules.
