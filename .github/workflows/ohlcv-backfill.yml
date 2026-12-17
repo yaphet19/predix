@@ -1,12 +1,12 @@
 # Backfills hourly candles for every token the collector has discovered (losers included), so the pattern memory
 # can be tested on outcomes days and weeks after discovery, not just hours.
 #
-# It is slow because the free candle API allows about 30 calls a minute per address, so the work is split across
-# three runners that run side by side. Each run continues where the last one stopped: it first downloads the newest
+# It is slow because the free candle API throttles each address hard (measured: about 4.5 pools a minute per runner),
+# so the work is split across eight runners that run side by side. Each run continues where the last one stopped: it first downloads the newest
 # "ohlcv-1h" artifact from an earlier run and skips every pool already in it. Read-only against public APIs; it
 # pushes nothing to the repository.
 #
-# Minutes: a run costs at most about 3 x 160 = 480 runner minutes of the private repository's monthly 2,000.
+# Minutes: free, because the repository is public. A run takes up to about 5.5 hours.
 name: ohlcv-backfill
 on:
   push:
@@ -17,7 +17,7 @@ on:
       minutes:
         description: "Minutes each shard keeps downloading"
         required: false
-        default: "150"
+        default: "330"
 concurrency:
   group: ohlcv-backfill
   cancel-in-progress: false
@@ -27,11 +27,11 @@ permissions:
 jobs:
   shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 175
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -64,7 +64,7 @@ jobs:
       - name: Download candles
         run: |
           python scripts/backfill_ohlcv.py data/seed/token_snapshots.parquet \
-            --minutes "${{ inputs.minutes || '150' }}" --shard ${{ matrix.shard }} --shards 3 --out data/research
+            --minutes "${{ inputs.minutes || '330' }}" --shard ${{ matrix.shard }} --shards 8 --out data/research
 
       - uses: actions/upload-artifact@v4
         if: always()
