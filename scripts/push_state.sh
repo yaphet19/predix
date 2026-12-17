@@ -22,6 +22,7 @@ uv run predix report >/dev/null            # data/site/index.html — the dashbo
 # The 3D view is an extra. It must never be able to stop the collector's state from being saved, hence the || true,
 # and the site tree below only carries it when it was actually written.
 uv run predix report3d >/dev/null 2>&1 || true
+uv run predix live3d >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- state -> data
 if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "state" ]; then
@@ -71,9 +72,15 @@ if [ -s data/site/3d.html ]; then
   three=$(git hash-object -w data/site/3d.html)
   extra=$(printf '100644 blob %s\t3d.html\n' "$three")
 fi
-docs=$(printf '100644 blob %s\t.nojekyll\n%s%s100644 blob %s\tindex.html\n' "$nojekyll" "$extra" "${extra:+$'\n'}" "$page" | git mktree)
-tree=$(printf '100644 blob %s\t.nojekyll\n%s%s040000 tree %s\tdocs\n100644 blob %s\tindex.html\n100644 blob %s\twrangler.jsonc\n' \
-        "$nojekyll" "$extra" "${extra:+$'\n'}" "$docs" "$page" "$config" | git mktree)
+# "live.html" sorts after "index.html" and before "wrangler.jsonc".
+live=""
+if [ -s data/site/live.html ]; then
+  live=$(printf '100644 blob %s\tlive.html\n' "$(git hash-object -w data/site/live.html)")
+fi
+docs=$(printf '100644 blob %s\t.nojekyll\n%s%s100644 blob %s\tindex.html\n%s%s' "$nojekyll" "$extra" "${extra:+$'\n'}" "$page" \
+        "$live" "${live:+$'\n'}" | git mktree)
+tree=$(printf '100644 blob %s\t.nojekyll\n%s%s040000 tree %s\tdocs\n100644 blob %s\tindex.html\n%s%s100644 blob %s\twrangler.jsonc\n' \
+        "$nojekyll" "$extra" "${extra:+$'\n'}" "$docs" "$page" "$live" "${live:+$'\n'}" "$config" | git mktree)
 commit=$(git commit-tree "$tree" -m "site $(date -u +%FT%TZ)")
 git push -qf origin "$commit:refs/heads/site"
 # Marker for the workflow's Cloudflare step: deploy only on the cycles that actually republished, so a throttled
