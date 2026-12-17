@@ -1,9 +1,11 @@
 # Runs the collectors + paper trading on GitHub's servers, so nothing depends on a laptop being on.
 #
 # Why this loops instead of running one pass per trigger: GitHub throttles scheduled workflows on quiet
-# repositories (observed: ~5 firings a day instead of 96). Memecoins die within the hour, so a snapshot every few
-# hours is worthless. Each run therefore keeps ticking every 5 minutes for LOOP_MINUTES before it exits, which
-# turns a handful of unreliable triggers into long stretches of correct 5-minute cadence.
+# repositories (observed: about 2 firings a day in December instead of 96). Memecoins die within the hour, so a
+# snapshot every few hours is worthless. Each run therefore keeps ticking every 5 minutes for LOOP_MINUTES before it
+# exits, which turns a few unreliable triggers into long stretches of correct 5-minute cadence. On a public
+# repository a run lasts about 5.5 hours, close to GitHub's 6-hour job limit, so two firings cover most of a day.
+# Overlapping firings queue behind the running one (concurrency below) instead of running twice.
 #
 # Minutes: public repositories get unlimited Actions minutes, private ones get 2,000 a month (~66 min/day), which
 # is less than this needs. So the loop shortens itself to a single pass while the repository is private; make the
@@ -31,7 +33,7 @@ permissions:
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 355
     env:
       HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
       COINGECKO_DEMO_KEY: ${{ secrets.COINGECKO_DEMO_KEY }}
@@ -58,7 +60,7 @@ jobs:
           elif [ "${{ github.event.repository.private }}" = "true" ]; then
             MINUTES=0                      # private repo: one pass only, to stay inside the free minute budget
           else
-            MINUTES=50
+            MINUTES=320
           fi
           echo "LOOP_MINUTES=$MINUTES" >> "$GITHUB_ENV"
           echo "Collecting for $MINUTES minute(s); repository private=${{ github.event.repository.private }}"
