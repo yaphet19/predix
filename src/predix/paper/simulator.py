@@ -1,7 +1,8 @@
 """Paper-trading simulator. Advisory-only system: this is the ONLY place trades exist, and they are hypothetical.
 
 Strategies tracked side by side from the same start date and capital:
-  system_majors   - acts on majors BUY-CANDIDATE signals with the risk rules and exit rules
+  system_majors   - the daily majors trend rule (since 21 Dec 2026; before that the model's BUY-CANDIDATE signals,
+                    which never fired)
   memecoin_rules  - acts on the memecoin rules watchlist (research track record; not a recommendation to you)
   hold_btc        - buys BTC on day one and holds
   ew_top10        - equal-weight basket of 10 large caps, bought on day one and held
@@ -107,47 +108,53 @@ def _equity(strategy: str, price_fn) -> float:
     return float(st["cash"]) + val
 
 
+TREND_N = (20, 50, 100)   # all three, a third of each coin's money on each, so no one N was picked after the fact
+
+
+def daily_closes(days: int = 130) -> pd.DataFrame:
+    """Last close of each completed UTC day, one column per major (today's unfinished day is left out)."""
+    d = db.query(f"""SELECT symbol, date_trunc('day', ts) AS d, arg_max(close, ts) AS c FROM majors_ohlcv
+                     WHERE ts >= current_date - INTERVAL {days} DAY AND ts < current_date GROUP BY 1, 2""")
+    return d.pivot(index="d", columns="symbol", values="c").sort_index()
+
+
+def trend_targets(px: pd.DataFrame) -> dict[tuple[str, int], bool]:
+    """(symbol, N) -> hold it, when the last close is above its N-day average. Coins without N days are skipped."""
+    out = {}
+    for sym in px.columns:
+        c = px[sym].dropna()
+        for n in TREND_N:
+            if len(c) >= n:
+                out[(sym, n)] = bool(c.iloc[-1] > c.iloc[-n:].mean())
+    return out
+
+
 def step_majors() -> dict:
-    """Daily: manage open majors positions against the latest daily bar, then open new ones from active BUY-CANDIDATE signals."""
-    cfg = settings()["risk"]; ex = settings()["exits"]["majors"]
+    """Daily trend rule (scripts/majors_strategies.py, measured 2023-2026): hold each major while its close is above
+    its 20-, 50- and 100-day averages, a third of its slot per average, else cash. Long only, no leverage."""
     strat = "system_majors"
-    st = _state(strat); cash = float(st["cash"])
-    bars = db.query("""SELECT symbol, ts, open, high, low, close FROM majors_ohlcv WHERE ts >= now() - INTERVAL 2 DAY ORDER BY ts""")
-    if bars.empty:
+    cash = float(_state(strat)["cash"])
+    px = daily_closes()
+    if px.empty:
         return dict(opened=0, closed=0)
-    day = bars.groupby("symbol").agg(high=("high", "max"), low=("low", "min"), close=("close", "last"), open=("open", "first"))
+    last = px.ffill().iloc[-1]
+    want = trend_targets(px)
+    pos = _open_positions(strat)
+    held = {(p["symbol"], int(str(p["signal_id"]).removeprefix("trend"))): p for _, p in pos.iterrows()}
     closed = opened = 0
-    btc = db.query("SELECT close FROM majors_ohlcv WHERE symbol='BTC' ORDER BY ts DESC LIMIT 31*24")["close"]
-    regime_off = len(btc) > 30 * 24 and btc.iloc[0] / btc.iloc[-1] - 1 < -0.05 and btc.iloc[0] / btc.iloc[min(7 * 24, len(btc) - 1)] - 1 < 0
-    for _, p in _open_positions(strat).iterrows():
-        if p["symbol"] not in day.index:
-            continue
-        d = day.loc[p["symbol"]]
-        if d["low"] <= p["stop_price"]:
-            cash += _close(p, float(p["stop_price"]), "stop"); closed += 1
-        elif d["high"] >= p["target_price"]:
-            cash += _close(p, float(p["target_price"]), "target"); closed += 1
-        elif pd.Timestamp(p["time_stop"], tz="UTC") <= pd.Timestamp(_now()):
-            cash += _close(p, float(d["close"]), "time_stop"); closed += 1
-        elif regime_off:
-            cash += _close(p, float(d["close"]), "regime_flip"); closed += 1
-    held = set(_open_positions(strat)["symbol"])
-    sig = db.query("""SELECT * FROM signals WHERE module='majors' AND action='BUY-CANDIDATE' AND expires_at > now() ORDER BY confidence DESC""")
-    equity = _equity(strat, lambda p: (day.loc[p["symbol"], "close"] if p["symbol"] in day.index else None))
-    core_cap, other_cap = cfg["majors_core"]["bucket_cap_pct"], cfg["majors_other"]["bucket_cap_pct"]
-    exposure = equity - cash
-    for _, s in sig.iterrows():
-        if s["symbol"] in held or s["symbol"] not in day.index or regime_off:
-            continue
-        size = min(float(s["max_position_pct"]) / 100 * equity, cash * 0.98)
-        if size < 50 or (exposure + size) / equity > (core_cap + other_cap) / 100 or cash / equity < cfg["min_cash_pct"] / 100:
-            continue
-        px = float(day.loc[s["symbol"], "close"])
-        stop = float(str(s["invalidation"]).split("falls ")[1].split("%")[0]) if "falls " in str(s["invalidation"]) else ex["stop_pct"]
-        _open(strat, "majors", s["symbol"], "cex", None, px, size, cex_round_trip_cost_pct(), stop, ex["tp_pct"], ex["time_stop_d"] * 24, None, s["signal_id"])
-        cash -= size; exposure += size; held.add(s["symbol"]); opened += 1
+    for key, p in held.items():
+        if not want.get(key, False) and pd.notna(last.get(key[0])):
+            cash += _close(p, float(last[key[0]]), "trend_off"); closed += 1
+    equity = _equity(strat, lambda p: float(last[p["symbol"]]) if pd.notna(last.get(p["symbol"])) else None)
+    # shortcut: slots held are not trimmed back to equal size as prices drift; rebalance if the drift gets large
+    slot = equity / max(len(want), 1)
+    for (sym, n), on in sorted(want.items()):
+        size = min(slot, cash)
+        if on and (sym, n) not in held and size >= 1:
+            _open(strat, "majors", sym, "cex", None, float(last[sym]), size, cex_round_trip_cost_pct(), None, None, None, None, f"trend{n}")
+            cash -= size; opened += 1
     _set_cash(strat, cash)
-    return dict(opened=opened, closed=closed)
+    return dict(opened=opened, closed=closed, holding=sum(want.values()), slots=len(want))
 
 
 def step_memecoins() -> dict:
