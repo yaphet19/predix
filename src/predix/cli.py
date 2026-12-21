@@ -12,6 +12,7 @@
   predix report             write data/site/index.html, a self-contained status page for any static host
   predix report3d           write data/site/3d.html, the paper book against its baselines as a 3D scene
   predix memory mine|show   find recurring patterns that hold up on later data, store them, list them
+  predix memory long H DIR CUTOFF   the same at horizons of a day or more, outcomes from backfilled hourly candles
   predix live3d             write data/site/live.html, live majors and memecoins in 3D (display only)
   predix load-seed          load the committed history seed into an empty database (do this first on a fresh clone)
   predix export-seed        refresh data/seed/*.parquet from the live database
@@ -85,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import memory as _m
         if len(sys.argv) > 2 and sys.argv[2] == "show":
             print(_m.remembered().to_string(index=False)); return 0
+        if len(sys.argv) > 5 and sys.argv[2] == "long":       # predix memory long <hours> <candles-dir> <cutoff>
+            r = _m.mine_long(float(sys.argv[3]), sys.argv[4], sys.argv[5])
+            print(r.get("data")); print(_m.report(r)); return 0
         print(_m.report(_m.mine())); return 0
     if cmd == "live3d":
         from .live3d import main as _live3d; _live3d(); return 0

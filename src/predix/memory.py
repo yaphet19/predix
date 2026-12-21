@@ -35,7 +35,8 @@ MIN_SLICES = 3        # stretches it must be seen in during discovery
 SAME_SIGN = 0.8       # share of those stretches that must agree on direction
 MIN_LIFT = 0.05       # shift in win rate, in probability points, to be worth remembering
 MIN_Z = 2.5
-SKIP = {"log_liq", "log_age_h", "snapshots_seen"}          # duplicates of another feature, or collector bookkeeping
+SKIP = {"log_liq", "log_age_h", "snapshots_seen",          # duplicates of another feature, or collector bookkeeping
+        "txns_per_min", "round_trip_cost"}                    # same ranking as txns_1h and liq_usd: counting both double-counts
 
 DDL = """CREATE TABLE IF NOT EXISTS pattern_memory (
     pattern TEXT, direction TEXT, status TEXT, lift_discovery DOUBLE, lift_confirm DOUBLE, lift_test DOUBLE,
@@ -96,6 +97,13 @@ def _name(i: int, j: int, names: list[str]) -> str:
     return names[i] if i == j else f"{names[i]} & {names[j]}"
 
 
+def _split(order: list) -> tuple[list, list, list]:
+    """Oldest stretches find patterns, the next fifth confirms them, the last fifth is looked at once."""
+    n_test = max(1, len(order) // 5)
+    n_conf = max(1, len(order) // 5)
+    return order[:-(n_conf + n_test)], order[-(n_conf + n_test):-n_test], order[-n_test:]
+
+
 def mine(horizon_h: float | None = None, write: bool = True, seeds: tuple[int, ...] = (0, 1)) -> dict:
     from .models import memecoin_walkforward as W
 
@@ -105,10 +113,12 @@ def mine(horizon_h: float | None = None, write: bool = True, seeds: tuple[int, .
     order = sorted(x.sl.unique())
     if len(order) < 6:
         return dict(error=f"only {len(order)} stretches of data; need 6")
-    n_test = max(1, len(order) // 5)
-    n_conf = max(1, len(order) // 5)
-    d_sl, c_sl, t_sl = order[:-(n_conf + n_test)], order[-(n_conf + n_test):-n_test], order[-n_test:]
+    d_sl, c_sl, t_sl = _split(order)
+    return _mine(x, h, d_sl, c_sl, t_sl, SLICE_H, write, seeds)
 
+
+def _mine(x: pd.DataFrame, h: float, d_sl: list, c_sl: list, t_sl: list, stretch_h: float, write: bool,
+          seeds: tuple[int, ...]) -> dict:
     edges = _edges(x[x.sl.isin(d_sl)])
     B, names = conditions(x, edges)
     y, sl = x.y.to_numpy(float), x.sl.to_numpy()
@@ -157,7 +167,7 @@ def mine(horizon_h: float | None = None, write: bool = True, seeds: tuple[int, .
     # the one look at the final stretch: do remembered patterns still point the right way, and does the score help?
     scored = [r for r in rows if r["lift_test"] is not None]
     held = sum(np.sign(r["lift_test"]) == np.sign(r["lift_discovery"]) for r in scored)
-    res = dict(horizon_h=h, stretches=dict(discovery=len(d_sl), confirm=len(c_sl), test=len(t_sl)),
+    res = dict(horizon_h=h, stretch_h=stretch_h, stretches=dict(discovery=len(d_sl), confirm=len(c_sl), test=len(t_sl)),
                decisions=dict(discovery=int(md.sum()), confirm=int(mc.sum()), test=int(mt.sum())),
                base_rate=dict(discovery=base, confirm=base_c, test=base_t),
                tested=tested, candidates=len(cand), confirmed=len(rows),
@@ -166,11 +176,11 @@ def mine(horizon_h: float | None = None, write: bool = True, seeds: tuple[int, .
                patterns=[{k_: v for k_, v in r.items() if k_ not in ("i", "j")} for r in rows])
 
     if rows:
-        res["model"] = _model_test(full, x, rows, B, edges, d_sl + c_sl, t_sl, seeds)
+        res["model"] = _model_test(x, rows, edges, d_sl + c_sl, t_sl, seeds)
     if write:
         con = db.connect()
         con.execute(DDL)
-        con.execute("DELETE FROM pattern_memory")
+        con.execute("DELETE FROM pattern_memory WHERE horizon_h = ?", [h])
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         if rows:
             df = pd.DataFrame([dict(pattern=r["pattern"], direction=r["direction"], status="active",
@@ -181,6 +191,95 @@ def mine(horizon_h: float | None = None, write: bool = True, seeds: tuple[int, .
             con.register("_pm", df)
             con.execute("INSERT INTO pattern_memory SELECT * FROM _pm")
             con.unregister("_pm")
+    return res
+
+
+LONG_STRETCH_H = 24 * 7      # long horizons are grouped by the week a token was found
+FEE_PCT = 0.25               # DEX fee per side, as in config/settings
+
+
+def candles(src: str) -> pd.DataFrame:
+    """Hourly candles from the backfill (scripts/backfill_ohlcv.py): one or many parquet files."""
+    from pathlib import Path
+
+    p = Path(src)
+    files = sorted(p.glob("ohlcv_1h*.parquet")) if p.is_dir() else [p]
+    c = pd.concat([pd.read_parquet(f, columns=["chain", "address", "t", "high", "low", "close"]) for f in files])
+    return c.drop_duplicates(["chain", "address", "t"]).sort_values(["chain", "address", "t"]).reset_index(drop=True)
+
+
+def long_dataset(horizon_h: float, c: pd.DataFrame, cutoff: pd.Timestamp, x: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """One decision per token: the first time Predix saw it with enough liquidity to trade, using only what was
+    known then. The outcome is the price `horizon_h` later, read from hourly candles.
+
+    Entry is the price Predix recorded at the decision. Exit is the close of the last candle that ended by the
+    horizon; a token that stopped trading keeps its last traded price, which for a rug is the collapse.
+
+    The candles are checked against what Predix recorded: the recorded price must fall inside the trading range of
+    the hour around the decision (with 1.5x slack for the two sources' timing). One that does not is a different
+    token's price, the pool's other side, and is dropped and counted. The check uses the range, not the close,
+    because a memecoin can move several-fold inside that hour and those moves are outcomes, not errors. A token
+    with no trade within three hours of its discovery is also dropped and counted.
+    """
+    from .features import memecoin as Fm
+
+    x = Fm.build() if x is None else x
+    d = x[x.tradeable.astype(bool)].sort_values("collected_at").drop_duplicates(["chain", "address"], keep="first")
+    n0 = len(d)
+    end = d.collected_at + pd.Timedelta(hours=horizon_h)
+    d = d[end <= cutoff].copy()
+    n_time = n0 - len(d)
+    d["ts"] = d.collected_at.astype("datetime64[s]").astype("int64")
+    g = {k: v for k, v in c.groupby(["chain", "address"], sort=False)}
+    entry, exit_, why = [], [], {"no_candles": 0, "no_trade_near_discovery": 0, "price_mismatch": 0}
+    for r in d.itertuples():
+        cc = g.get((r.chain, r.address))
+        if cc is None:
+            entry.append(np.nan); exit_.append(np.nan); why["no_candles"] += 1
+            continue
+        t, cl = cc.t.to_numpy(), cc.close.to_numpy(float)
+        hi, lo = cc.high.to_numpy(float), cc.low.to_numpy(float)
+        i = np.searchsorted(t, r.ts, side="right") - 1          # candle that started at or before the decision
+        near = [k for k in (i, i + 1) if 0 <= k < len(t) and abs(t[k] - r.ts) <= 3 * 3600]
+        if not near:
+            entry.append(np.nan); exit_.append(np.nan); why["no_trade_near_discovery"] += 1
+            continue
+        if not (min(lo[k] for k in near) / 1.5 <= r.price_usd <= max(hi[k] for k in near) * 1.5):
+            entry.append(np.nan); exit_.append(np.nan); why["price_mismatch"] += 1
+            continue
+        j = np.searchsorted(t, r.ts + horizon_h * 3600 - 3600, side="right") - 1   # last candle ended by the horizon
+        entry.append(r.price_usd); exit_.append(cl[j] if j >= 0 else np.nan)
+    d["entry"], d["exit"] = entry, exit_
+    d = d.dropna(subset=["entry", "exit"])
+    d["ret"] = d.exit / d.entry - 1 - 2 * FEE_PCT / 100
+    d["y"] = (d.ret > 0).astype(float)
+    t0 = d.collected_at.min()
+    d["sl"] = ((d.collected_at - t0) / pd.Timedelta(hours=LONG_STRETCH_H)).astype(int)
+    info = dict(first_sight=n0, outcome_after_cutoff=n_time, **why, kept=len(d),
+                doubled=float((d.ret >= 1).mean()) if len(d) else None,
+                lost_half=float((d.ret <= -0.5).mean()) if len(d) else None,
+                median_ret=float(d.ret.median()) if len(d) else None)
+    return d.reset_index(drop=True), info
+
+
+def mine_long(horizon_h: float, candles_src: str, cutoff: str, write: bool = True,
+              seeds: tuple[int, ...] = (0, 1), x: pd.DataFrame | None = None) -> dict:
+    """Pattern memory for horizons of a day or more: weekly stretches, one decision per token at first sight.
+
+    The blocks are embargoed: a discovery decision whose outcome window reaches into the confirmation weeks is
+    dropped, and likewise confirmation into test, so no block's outcomes overlap the next block's."""
+    d, info = long_dataset(horizon_h, candles(candles_src), pd.Timestamp(cutoff), x)
+    order = sorted(d.sl.unique())
+    if len(order) < 6:
+        return dict(error=f"only {len(order)} weekly stretches; need 6", data=info)
+    d_sl, c_sl, t_sl = _split(order)
+    t0 = d.collected_at.min()
+    start = lambda s_: t0 + pd.Timedelta(hours=LONG_STRETCH_H * s_)
+    out_end = d.collected_at + pd.Timedelta(hours=horizon_h)
+    leak = (d.sl.isin(d_sl) & (out_end > start(c_sl[0]))) | (d.sl.isin(c_sl) & (out_end > start(t_sl[0])))
+    info["embargoed"] = int(leak.sum())
+    res = _mine(d[~leak].reset_index(drop=True), horizon_h, d_sl, c_sl, t_sl, LONG_STRETCH_H, write, seeds)
+    res["data"] = info
     return res
 
 
@@ -206,7 +305,7 @@ def _auc(s: np.ndarray, y: np.ndarray) -> float | None:
     return float((r[:len(pos)].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
 
-def _model_test(full, x, rows, B, edges, train_sl, test_sl, seeds) -> dict:
+def _model_test(x, rows, edges, train_sl, test_sl, seeds) -> dict:
     """Does the memory add anything to the existing model? Trained on earlier stretches, scored once on the last,
     on tokens the model never saw, one decision per token."""
     import lightgbm as lgb
@@ -242,7 +341,8 @@ def report(r: dict) -> str:
         return r["error"]
     s, d, b = r["stretches"], r["decisions"], r["base_rate"]
     out = [f"Pattern memory, {r['horizon_h']:g}h horizon",
-           f"  data: {s['discovery']} discovery + {s['confirm']} confirm + {s['test']} test stretches of {SLICE_H}h "
+           f"  data: {s['discovery']} discovery + {s['confirm']} confirm + {s['test']} test stretches of "
+           f"{r.get('stretch_h', SLICE_H):g}h "
            f"({d['discovery']:,} / {d['confirm']:,} / {d['test']:,} token decisions)",
            f"  win rate: {b['discovery']:.1%} / {b['confirm']:.1%} / {b['test']:.1%}",
            f"  patterns tested {r['tested']:,} -> consistent in discovery {r['candidates']:,} -> confirmed later {r['confirmed']:,}"]
