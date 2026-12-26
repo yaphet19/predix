@@ -1,24 +1,24 @@
 {
- "exported_at": "2026-12-26T09:46:53.198116+00:00",
+ "exported_at": "2026-12-26T10:24:23.943947+00:00",
  "tables": {
   "majors_ohlcv": 486046,
   "funding": 59887,
   "majors_metrics": 518400,
   "fear_greed": 3246,
-  "tokens": 36275,
-  "token_snapshots": 4871715,
-  "safety_checks": 57555,
+  "tokens": 36364,
+  "token_snapshots": 4881398,
+  "safety_checks": 57674,
   "holder_snapshots": 0,
   "model_metrics": 456,
   "predictions": 44427,
-  "signals": 182341,
-  "alerts": 4143,
-  "derivatives_live": 5470,
+  "signals": 181920,
+  "alerts": 4155,
+  "derivatives_live": 5480,
   "paper_state": 4,
   "paper_positions": 282,
   "paper_trades": 354,
-  "paper_equity": 8508,
-  "job_runs": 12025,
-  "source_health": 331518
+  "paper_equity": 8528,
+  "job_runs": 12060,
+  "source_health": 331849
  }
 }
